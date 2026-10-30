@@ -72,6 +72,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         )
         self._archive: Path | None = None
         self._entries: list[backend.Entry] = []
+        self._archive_root: list[backend.Entry] = []  # all entries from archive
+        self._current_archive_path: str = ""  # current folder within archive
         self._cancel: threading.Event | None = None
         self._busy = False
         self._tools = backend.detect_tools()
@@ -293,6 +295,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._address.set_tooltip_text("Caminho do arquivo aberto")
         box.append(self._address)
 
+        # Search entry
+        self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_placeholder_text("Buscar (Ctrl+F)")
+        self._search_entry.set_hexpand(False)
+        self._search_entry.set_max_width_chars(30)
+        self._search_entry.connect("search-changed", self._on_search_changed)
+        self._search_entry.set_visible(False)  # hidden by default
+        box.append(self._search_entry)
+
         refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
         refresh.set_action_name("win.refresh")
         refresh.set_tooltip_text("Atualizar (F5)")
@@ -334,7 +345,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # A ColumnView não ordena o modelo sozinha: é preciso um SortListModel
         # usando o sorter da própria view (que agrega os sorters das colunas).
         self._sorted = Gtk.SortListModel(model=self._store, sorter=self._view.get_sorter())
-        self._selection = Gtk.MultiSelection(model=self._sorted)
+        
+        # Filter model for search and folder navigation
+        self._filter = Gtk.FilterListModel(model=self._sorted, filter=None)
+        self._selection = Gtk.MultiSelection(model=self._filter)
         self._selection.connect("selection-changed", self._on_selection_changed)
         self._view.set_model(self._selection)
 
@@ -467,7 +481,12 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._selection.unselect_all()
             self._selection.select_item(position, True)
         widget = gesture.get_widget()
-        ok, vx, vy = widget.translate_coordinates(self._view, x, y)
+        result = widget.translate_coordinates(self._view, x, y)
+        if len(result) == 2:
+            vx, vy = result
+            ok = True
+        else:
+            ok, vx, vy = result
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         self._popup_context(vx if ok else x, vy if ok else y)
 
@@ -633,8 +652,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         self._archive = path
-        self._entries = entries
-        self._fill_list(entries)
+        self._archive_root = entries  # store all entries
+        self._current_archive_path = ""  # start at root
+        self._apply_archive_filter()
         self._refresh_state()
         self._toast(f"{path.name} aberto")
 
@@ -643,6 +663,51 @@ class ArkivoWindow(Adw.ApplicationWindow):
         for entry in entries:
             self._store.append(items.EntryItem.from_entry(entry))
         self._selection.unselect_all()
+
+    def _apply_archive_filter(self) -> None:
+        """Apply folder navigation and search filter to the archive entries."""
+        if not self._archive_root:
+            return
+
+        # Filter by current folder path
+        def folder_filter(item: items.EntryItem) -> bool:
+            if not self._current_archive_path:
+                # At root: show only top-level items (no '/' in name or name is a folder)
+                return '/' not in item.name or item.is_dir
+            else:
+                # In subfolder: show items that start with the folder path
+                prefix = self._current_archive_path
+                if not item.name.startswith(prefix):
+                    return False
+                # Show only direct children of current folder
+                rest = item.name[len(prefix):]
+                return '/' not in rest or (rest.endswith('/') and rest.count('/') == 1)
+
+        # Combined filter: folder + search
+        search_text = self._search_entry.get_text().lower() if hasattr(self, '_search_entry') else ""
+        
+        def combined_filter(item: items.EntryItem) -> bool:
+            if not folder_filter(item):
+                return False
+            if search_text and search_text not in item.name.lower():
+                return False
+            return True
+
+        self._filter.set_filter(Gtk.CustomFilter.new(combined_filter))
+        self._update_address_bar()
+
+    def _update_address_bar(self) -> None:
+        if self._archive:
+            if self._current_archive_path:
+                self._address.set_text(f"{self._archive.name} › {self._current_archive_path}")
+            else:
+                self._address.set_text(str(self._archive))
+        else:
+            self._address.set_text("Nenhum arquivo aberto")
+
+    def _on_search_changed(self, _entry) -> None:
+        self._apply_archive_filter()
+        self._search_entry.set_visible(True)
 
     def _reload(self) -> None:
         if self._archive is not None:
@@ -812,9 +877,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
         dialog = Adw.AboutDialog(
             application_name="Arkivo",
             application_icon="arkivo",
-            developer_name="Projeto Arkivo",
+            developer_name="WerneckLab",
             version=__version__,
-            comments="Frontend gráfico para rar, unrar e 7z no Linux.",
+            comments="Frontend gráfico para rar, unrar e 7z no Linux.\nDesenvolvido por WerneckLab — https://lab.werneck.dev.br/",
             website="https://github.com/viniciuswerneck/arkivo",
         )
+        dialog.add_link("WerneckLab", "https://lab.werneck.dev.br/")
         dialog.present(self)

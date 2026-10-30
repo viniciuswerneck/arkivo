@@ -7,6 +7,8 @@ binários `rar`, `unrar` e `7z` como motor.
 > **Status:** v0.1.0 — MVP funcional (abrir, listar, extrair). Interface estilo
 > WinRAR em desenvolvimento (Fase 1 de [`TAREFAS.md`](TAREFAS.md)).
 
+**Desenvolvido por [WerneckLab](https://lab.werneck.dev.br/)**
+
 ## Por que não implementamos o algoritmo RAR
 
 O formato RAR é proprietário. O Arkivo **não** reimplementa a compressão:
