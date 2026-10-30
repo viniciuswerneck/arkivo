@@ -27,12 +27,12 @@ Regras:
 | 1 | Paridade visual com WinRAR | 8 | **8** |
 | 2 | Criar arquivos pela interface | 6 | **6** |
 | 3 | Seleção e extração parcial | 5 | **5** |
-| 4 | Fila de tarefas e cancelamento | 6 | 0 |
+| 4 | Fila de tarefas e cancelamento | 6 | **2** |
 | 5 | Manutenção de arquivos | 5 | 0 |
 | 6 | Integração com o desktop | 6 | 0 |
 | 7 | Empacotamento e distribuição | 5 | 0 |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
-| **Total** | | **55** | **26 (47%)** |
+| **Total** | | **55** | **28 (51%)** |
 
 ---
 
@@ -105,8 +105,8 @@ Regras:
 
 ## Fase 4 — Fila de tarefas e cancelamento
 
-- [ ] **F4-1** Modelo de fila (`Gio.ListStore` de tarefas: id, tipo, estado, progresso)
-- [ ] **F4-2** Botão "Cancelar" ligado ao `threading.Event` da tarefa atual
+- [x] **F4-1** Modelo de fila (`Gio.ListStore` de tarefas: id, tipo, estado, progresso)
+- [x] **F4-2** Botão "Cancelar" ligado ao `threading.Event` da tarefa atual
 - [ ] **F4-3** Painel de tarefas com histórico e estado por tarefa
 - [ ] **F4-4** Execução sequencial em thread dedicada, sem bloquear a UI
 - [ ] **F4-5** Persistir histórico da sessão em `~/.local/state/arkivo/tarefas.json`
@@ -168,3 +168,4 @@ Regras:
 | 2026-10-30 | 0.3.0 | **Fase 2 (parcial)**: diálogo de criação (`Adw.MessageDialog`), formato, nível, senha, progresso, backend create_archive testado. Faltam: lista removível de origens (F2-3) e validações extras (F2-6). |
 | 2026-10-30 | 0.4.0 | **Fase 2 concluída (6/6)**: diálogo completo com lista de origens (checkboxes), validações de sobrescrita/permissão, senha, progresso, backend testado. |
 | 2026-10-30 | 0.5.0 | **Fase 3 concluída (5/5)**: navegação em pastas (duplo clique/Enter entra, Backspace sobe), busca `Ctrl+F`, visualizar arquivo (`Alt+V`), seleção múltipla, extração parcial. |
+| 2026-10-30 | 0.6.0 | **Fase 4 (iniciada 2/6)**: modelo de tarefa `Task` (GObject), `TaskQueue` sequencial, extração via fila, painel retrátil com progresso, cancelar tarefa individual/todas. |

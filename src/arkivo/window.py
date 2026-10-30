@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import uuid
 from pathlib import Path
 
 import gi
@@ -14,9 +15,10 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
-from . import __version__, backend, items, prefs  # noqa: E402
+from . import __version__, backend, items, prefs, task_queue  # noqa: E402
 from .prefs import DEFAULTS  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
+from .task_queue import Task, TaskQueue  # noqa: E402
 
 ARCHIVE_PATTERNS = (
     "*.rar",
@@ -77,6 +79,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._cancel: threading.Event | None = None
         self._busy = False
         self._tools = backend.detect_tools()
+
+        # Task queue
+        self._task_queue = TaskQueue()
+        self._task_store = Gio.ListStore(item_type=Task)
+        self._task_queue.on("task_added", self._on_task_added)
+        self._task_queue.on("task_changed", self._on_task_changed)
+        self._task_queue.on("queue_finished", self._on_queue_finished)
 
         self._build_actions()
         self._build_ui()
@@ -143,19 +152,33 @@ class ArkivoWindow(Adw.ApplicationWindow):
         header = Adw.HeaderBar()
         header.set_title_widget(self._title)
 
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        content.append(self._build_menubar())
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        content.append(self._build_toolbar())
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        content.append(self._build_addressbar())
-        content.append(self._build_list_area())
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        content.append(self._build_statusbar())
+        # Main content area
+        main_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        main_content.append(self._build_menubar())
+        main_content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        main_content.append(self._build_toolbar())
+        main_content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        main_content.append(self._build_addressbar())
+        main_content.append(self._build_list_area())
+        main_content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        main_content.append(self._build_statusbar())
+
+        # Task panel (initially hidden)
+        self._task_panel = self._build_task_panel()
+        self._task_revealer = Gtk.Revealer()
+        self._task_revealer.set_transition_type(Gtk.RevealerTransitionType.SLIDE_UP)
+        self._task_revealer.set_transition_duration(250)
+        self._task_revealer.set_reveal_child(False)
+        self._task_revealer.set_child(self._task_panel)
+
+        # Combine main content + task panel
+        content_with_tasks = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        content_with_tasks.append(main_content)
+        content_with_tasks.append(self._task_revealer)
 
         toolbar_view = Adw.ToolbarView()
         toolbar_view.add_top_bar(header)
-        toolbar_view.set_content(content)
+        toolbar_view.set_content(content_with_tasks)
 
         self._toasts = Adw.ToastOverlay()
         self._toasts.set_child(toolbar_view)
@@ -537,6 +560,88 @@ class ArkivoWindow(Adw.ApplicationWindow):
         bar.append(self._progress)
         return bar
 
+    # -------------------------------------------------------- painel tarefas
+    def _build_task_panel(self) -> Gtk.Widget:
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.add_css_class("task-panel")
+        box.set_margin_top(6)
+        box.set_margin_bottom(6)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+
+        # Header with title and clear button
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        title = Gtk.Label(label="Fila de tarefas", xalign=0.0)
+        title.add_css_class("heading")
+        header.append(title)
+
+        clear_btn = Gtk.Button(label="Limpar concluídas")
+        clear_btn.add_css_class("flat")
+        clear_btn.connect("clicked", lambda *_: self._clear_finished_tasks())
+        header.append(clear_btn)
+
+        cancel_all_btn = Gtk.Button(label="Cancelar todas")
+        cancel_all_btn.add_css_class("flat")
+        cancel_all_btn.add_css_class("destructive-action")
+        cancel_all_btn.connect("clicked", lambda *_: self._cancel_all_tasks())
+        header.append(cancel_all_btn)
+
+        box.append(header)
+
+        # Task list
+        self._task_list = Gtk.ListBox()
+        self._task_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._task_list.bind_model(
+            self._task_store,
+            lambda task: self._make_task_row(task),
+        )
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_child(self._task_list)
+        scroller.set_vexpand(True)
+        scroller.set_size_request(-1, 200)
+        box.append(scroller)
+
+        return box
+
+    def _make_task_row(self, task: Task) -> Gtk.Widget:
+        row = Adw.ActionRow()
+        row.set_title(f"{task.type.capitalize()}: {task.source or task.destination}")
+        row.set_subtitle(task.message)
+
+        # Progress bar
+        progress = Gtk.ProgressBar()
+        progress.set_fraction(task.progress)
+        progress.set_show_text(True)
+        progress.set_hexpand(True)
+        row.add_suffix(progress)
+
+        # Bind properties
+        def on_notify(_obj, _pspec):
+            row.set_subtitle(task.message)
+            progress.set_fraction(task.progress)
+            # Change style based on status
+            row.remove_css_class("task-pending")
+            row.remove_css_class("task-running")
+            row.remove_css_class("task-done")
+            row.remove_css_class("task-error")
+            row.remove_css_class("task-cancelled")
+            row.add_css_class(f"task-{task.status}")
+
+        task.connect("notify::message", on_notify)
+        task.connect("notify::progress", on_notify)
+        task.connect("notify::status", on_notify)
+        on_notify(None, None)
+
+        # Cancel button for running/pending tasks
+        if task.status in ("pending", "running"):
+            cancel_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic")
+            cancel_btn.set_tooltip_text("Cancelar esta tarefa")
+            cancel_btn.add_css_class("flat")
+            cancel_btn.connect("clicked", lambda *_: self._task_queue.cancel_task(task.id))
+            row.add_suffix(cancel_btn)
+
+        return row
+
     # ------------------------------------------------------------ estado
     def _refresh_state(self) -> None:
         has_archive = self._archive is not None
@@ -606,6 +711,61 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _on_selection_changed(self, *_args) -> None:
         self._update_selection_label()
+
+    # ---------------------------------------------------------- task queue callbacks
+    def _on_task_added(self, task: Task) -> None:
+        self._task_store.append(task)
+        self._show_task_panel()
+
+    def _on_task_changed(self, task: Task) -> None:
+        # Update task panel visibility based on queue state
+        has_active = any(t.status in ("pending", "running") for t in self._task_queue.get_tasks())
+        if has_active:
+            self._show_task_panel()
+        else:
+            # Auto-hide after all tasks done (with delay)
+            GLib.timeout_add_seconds(5, self._maybe_hide_task_panel)
+
+    def _on_queue_finished(self) -> None:
+        self._toast("Todas as tarefas concluídas")
+        self._maybe_hide_task_panel()
+
+    def _show_task_panel(self) -> None:
+        self._task_revealer.set_reveal_child(True)
+
+    def _maybe_hide_task_panel(self) -> bool:
+        has_active = any(t.status in ("pending", "running") for t in self._task_queue.get_tasks())
+        if not has_active:
+            self._task_revealer.set_reveal_child(False)
+        return False  # don't repeat
+
+    def _clear_finished_tasks(self) -> None:
+        self._task_queue.clear_finished()
+        # Rebuild store
+        self._task_store.remove_all()
+        for task in self._task_queue.get_tasks():
+            self._task_store.append(task)
+
+    def _cancel_all_tasks(self) -> None:
+        self._task_queue.cancel_all()
+        self._toast("Todas as tarefas canceladas")
+
+    def _on_task_status_change(self, task: Task, _pspec) -> None:
+        """When task status changes to running, start the worker thread."""
+        # Find the worker associated with this task
+        # We store it as an attribute on the task
+        if task.status == "running" and hasattr(task, "_worker"):
+            threading.Thread(target=lambda: task._worker(task), daemon=True).start()
+
+    def _safe_update_progress(self, task_id: str, fraction: float | None, message: str) -> None:
+        """Safely update progress, handling None fraction."""
+        if fraction is not None:
+            self._task_queue.update_progress(task_id, fraction, message)
+        else:
+            # Just update message for pulse
+            task = self._task_queue._find_task(task_id)
+            if task:
+                task.message = message
 
     def _set_busy(self, busy: bool, text: str = "") -> None:
         self._busy = busy
@@ -854,27 +1014,36 @@ class ArkivoWindow(Adw.ApplicationWindow):
         assert self._archive is not None
         archive = self._archive
         members = self._selected_members()
-        cancel = threading.Event()
-        self._cancel = cancel
-        self._set_busy(True, "Extraindo selecionados…" if members else "Extraindo…")
 
-        def worker() -> None:
+        # Create task
+        task_id = f"extract-{uuid.uuid4().hex[:8]}"
+        task = Task.new_extract(task_id, str(archive), str(destination))
+        if members:
+            task.message = f"Extraindo {len(members)} itens de {archive.name} → {destination}"
+
+        # Add to queue with custom worker
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            self._cancel = cancel
             try:
                 backend.extract(
                     archive,
                     destination,
                     members=members or None,
                     on_progress=lambda fraction, message: GLib.idle_add(
-                        self._on_progress, fraction, message
+                        self._safe_update_progress, task.id, fraction, message
                     ),
                     cancel=cancel,
                 )
             except backend.ArchiveError as exc:
-                GLib.idle_add(self._finish_extract, str(exc), str(destination))
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:
-                GLib.idle_add(self._finish_extract, None, str(destination))
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
 
-        threading.Thread(target=worker, daemon=True).start()
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._set_busy(True, "Extraindo…")
 
     def _selected_members(self) -> list[str]:
         """Nomes dos itens marcados; vazio significa 'extrair tudo'."""
