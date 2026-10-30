@@ -98,6 +98,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("about", self._show_about)
         self._add_action("toggle-icons", self._toggle_icons)
         self._add_action("show-column", self._on_show_column)
+        self._add_action("find", self._show_find)
+        self._add_action("view", self._view_selected)
 
         for name in FUTURE_ACTIONS:
             self._add_action(name, None)
@@ -355,6 +357,14 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._view.sort_by_column(self._name_column, Gtk.SortType.ASCENDING)
         self._apply_column_visibility()
         self._install_context_menu()
+
+        # Row activation (double-click / Enter)
+        self._view.connect("activate", self._on_row_activated)
+
+        # Key controller for Backspace (go up in archive)
+        key_controller = Gtk.EventControllerKey.new()
+        key_controller.connect("key-pressed", self._on_key_pressed)
+        self._view.add_controller(key_controller)
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self._view)
@@ -654,6 +664,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._archive = path
         self._archive_root = entries  # store all entries
         self._current_archive_path = ""  # start at root
+        self._fill_list(entries)
         self._apply_archive_filter()
         self._refresh_state()
         self._toast(f"{path.name} aberto")
@@ -672,8 +683,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Filter by current folder path
         def folder_filter(item: items.EntryItem) -> bool:
             if not self._current_archive_path:
-                # At root: show only top-level items (no '/' in name or name is a folder)
-                return '/' not in item.name or item.is_dir
+                # At root: show only top-level items (no '/' in name before any subdir)
+                if item.is_dir:
+                    # For directories, show only if it's a top-level directory (no parent)
+                    return '/' not in item.name.rstrip('/')
+                else:
+                    # For files, show only if no '/' in name (top-level file)
+                    return '/' not in item.name
             else:
                 # In subfolder: show items that start with the folder path
                 prefix = self._current_archive_path
@@ -708,6 +724,80 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _on_search_changed(self, _entry) -> None:
         self._apply_archive_filter()
         self._search_entry.set_visible(True)
+
+    def _on_row_activated(self, _view, position: int) -> None:
+        """Handle double-click / Enter on a row."""
+        if self._archive is None:
+            return
+        item = self._filter.get_item(position)
+        if item is None:
+            return
+        if item.is_dir:
+            # Enter directory
+            self._enter_directory(item.name)
+        else:
+            # View file
+            self._view_file(item.name)
+
+    def _on_key_pressed(self, _controller, keyval: int, _keycode: int, _state) -> bool:
+        if keyval == Gdk.KEY_BackSpace and self._current_archive_path:
+            self._go_up_directory()
+            return True
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self._archive is not None:
+            selection = self._selection.get_selection()
+            if selection and selection.get_size() == 1:
+                for i in range(self._filter.get_n_items()):
+                    if selection.contains(i):
+                        item = self._filter.get_item(i)
+                        if item is not None:
+                            if item.is_dir:
+                                self._enter_directory(item.name)
+                            else:
+                                self._view_file(item.name)
+                        break
+            return True
+        return False
+
+    def _enter_directory(self, dir_name: str) -> None:
+        """Navigate into a directory within the archive."""
+        # Ensure directory name ends with /
+        if not dir_name.endswith('/'):
+            dir_name += '/'
+        self._current_archive_path = dir_name
+        self._apply_archive_filter()
+
+    def _go_up_directory(self) -> None:
+        """Navigate up one level in the archive."""
+        if not self._current_archive_path:
+            return
+        # Remove trailing slash and find parent
+        path = self._current_archive_path.rstrip('/')
+        if '/' in path:
+            self._current_archive_path = path.rsplit('/', 1)[0] + '/'
+        else:
+            self._current_archive_path = ""
+        self._apply_archive_filter()
+
+    def _view_file(self, file_name: str) -> None:
+        """Extract file to temp and open with default application."""
+        if self._archive is None:
+            return
+        import tempfile
+        import shutil
+        temp_dir = Path(tempfile.mkdtemp(prefix="arkivo-view-"))
+        try:
+            backend.extract(self._archive, temp_dir, members=[file_name])
+            extracted = temp_dir / file_name
+            if extracted.is_file():
+                import subprocess
+                subprocess.Popen(["xdg-open", str(extracted)], start_new_session=True)
+            else:
+                self._toast("Não foi possível abrir o arquivo")
+        except Exception as e:
+            self._show_error(f"Erro ao abrir: {e}")
+        finally:
+            # Clean up after a delay
+            GLib.timeout_add_seconds(30, lambda: shutil.rmtree(temp_dir, ignore_errors=True))
 
     def _reload(self) -> None:
         if self._archive is not None:
@@ -852,6 +942,28 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._prefs["window_height"] = self.get_default_size()[1]
         prefs.save(self._prefs)
         return False  # propagate
+
+    def _show_find(self) -> None:
+        """Show search entry and focus it."""
+        if hasattr(self, '_search_entry'):
+            self._search_entry.set_visible(True)
+            self._search_entry.grab_focus()
+
+    def _view_selected(self) -> None:
+        """View selected file (same as Enter/Double-click)."""
+        if self._archive is None:
+            return
+        selection = self._selection.get_selection()
+        if selection and selection.get_size() == 1:
+            for i in range(self._filter.get_n_items()):
+                if selection.contains(i):
+                    item = self._filter.get_item(i)
+                    if item is not None:
+                        if item.is_dir:
+                            self._enter_directory(item.name)
+                        else:
+                            self._view_file(item.name)
+                        break
 
     def _show_shortcuts(self) -> None:
         dialog = Adw.MessageDialog(transient_for=self, heading="Atalhos de teclado")

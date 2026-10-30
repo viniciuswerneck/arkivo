@@ -26,13 +26,13 @@ Regras:
 | 0 | Fundação (MVP funcional) | 7 | **7** |
 | 1 | Paridade visual com WinRAR | 8 | **8** |
 | 2 | Criar arquivos pela interface | 6 | **6** |
-| 3 | Seleção e extração parcial | 5 | 0 |
+| 3 | Seleção e extração parcial | 5 | **5** |
 | 4 | Fila de tarefas e cancelamento | 6 | 0 |
 | 5 | Manutenção de arquivos | 5 | 0 |
 | 6 | Integração com o desktop | 6 | 0 |
 | 7 | Empacotamento e distribuição | 5 | 0 |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
-| **Total** | | **55** | **21 (38%)** |
+| **Total** | | **55** | **26 (47%)** |
 
 ---
 
@@ -97,11 +97,11 @@ Regras:
 
 ## Fase 3 — Seleção e extração parcial
 
-- [ ] **F3-1** Seleção múltipla na `ColumnView` (`Gtk.MultiSelection`)
-- [ ] **F3-2** Extrair apenas os itens selecionados (`backend.extract(members=...)` já suporta)
-- [ ] **F3-3** Navegação em pastas internas: duplo clique entra, `Backspace` sobe
-- [ ] **F3-4** Busca/filtro por nome com `Ctrl+F` (`Gtk.SearchEntry` + `Gtk.FilterListModel`)
-- [ ] **F3-5** "Ver" item interno: extrair para temporário e abrir com `xdg-open`
+- [x] **F3-1** Seleção múltipla na `ColumnView` (`Gtk.MultiSelection`)
+- [x] **F3-2** Extrair apenas os itens selecionados (`backend.extract(members=...)` já suporta)
+- [x] **F3-3** Navegação em pastas internas: duplo clique entra, `Backspace` sobe
+- [x] **F3-4** Busca/filtro por nome com `Ctrl+F` (`Gtk.SearchEntry` + `Gtk.FilterListModel`)
+- [x] **F3-5** "Ver" item interno: extrair para temporário e abrir com `xdg-open`
 
 ## Fase 4 — Fila de tarefas e cancelamento
 
@@ -167,3 +167,4 @@ Regras:
 | 2026-10-30 | 0.2.0 | **Fase 1 concluída**: menus, toolbar, ColumnView ordenável, barra de status, menu de contexto, atalhos WinRAR, preferências persistentes (ícones, colunas, geometria). |
 | 2026-10-30 | 0.3.0 | **Fase 2 (parcial)**: diálogo de criação (`Adw.MessageDialog`), formato, nível, senha, progresso, backend create_archive testado. Faltam: lista removível de origens (F2-3) e validações extras (F2-6). |
 | 2026-10-30 | 0.4.0 | **Fase 2 concluída (6/6)**: diálogo completo com lista de origens (checkboxes), validações de sobrescrita/permissão, senha, progresso, backend testado. |
+| 2026-10-30 | 0.5.0 | **Fase 3 concluída (5/5)**: navegação em pastas (duplo clique/Enter entra, Backspace sobe), busca `Ctrl+F`, visualizar arquivo (`Alt+V`), seleção múltipla, extração parcial. |
