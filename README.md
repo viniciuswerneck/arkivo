@@ -1,99 +1,298 @@
-# Arkivo
+<div align="center">
 
-Frontend gráfico (GTK4 + libadwaita) para criar, listar, testar e extrair
-arquivos compactados no Linux — um "WinRAR" de código aberto que usa os
-binários `rar`, `unrar` e `7z` como motor.
+# 📦 Arkivo
 
-> **Status:** v0.1.0 — MVP funcional (abrir, listar, extrair). Interface estilo
-> WinRAR em desenvolvimento (Fase 1 de [`TAREFAS.md`](TAREFAS.md)).
+**Frontend gráfico nativo para Linux** — cria, abre, lista, testa e extrai arquivos compactados  
+Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra `rar`, `unrar` e `7z` como motor.
+
+[![Licença: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Python: ≥3.11](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
+[![GTK: 4](https://img.shields.io/badge/GTK-4-green.svg)](https://gtk.org)
+[![libadwaita: 1](https://img.shields.io/badge/libadwaita-1-orange.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
+[![Status: v0.6.0](https://img.shields.io/badge/Status-v0.6.0--alpha-yellow.svg)](TAREFAS.md)
+[![Repo: GitHub](https://img.shields.io/badge/Repo-GitHub-black.svg)](https://github.com/viniciuswerneck/arkivo)
 
 **Desenvolvido por [WerneckLab](https://lab.werneck.dev.br/)**
 
-## Por que não implementamos o algoritmo RAR
+</div>
 
-O formato RAR é proprietário. O Arkivo **não** reimplementa a compressão:
-ele orquestra as ferramentas oficiais. Consequências práticas:
+---
 
-- **Extrair** funciona com `unrar` (gratuito) ou `7z`.
-- **Criar RAR** exige o binário `rar` instalado pelo usuário (trialware,
-  não redistribuível).
-- O nome/ícone do WinRAR são marca registrada; este projeto tem identidade
-  própria e copia apenas o **layout funcional** (ver `docs/DESIGN.md`).
+## 🎯 Por que o Arkivo?
 
-## Requisitos
+| ✅ O que faz | ❌ O que **não** faz |
+|-------------|---------------------|
+| Abre, lista, extrai, cria, testa arquivos | **Não** reimplementa o algoritmo RAR (proprietário) |
+| Interface estilo **WinRAR** (menus, toolbar, colunas, atalhos) | **Não** redistribui o binário `rar` (trialware) |
+| Usa `unrar`/`7z` livres para extração; `rar` opcional para criação | **Não** é um gerenciador de arquivos completo |
+| 100% nativo GTK4 + libadwaita (sem Electron, sem WebView) | **Não** requer internet, telemetria, contas |
 
-| Dependência | Para quê | Instalação |
-|---|---|---|
-| Python ≥ 3.11 + PyGObject | rodar a interface | já presente no Ubuntu |
-| GTK 4 + libadwaita | interface | já presente no Ubuntu |
-| `unrar` ou `7z` | listar/extrair | `unrar` já instalado em `~/.local/bin` |
-| `rar` | criar arquivos .rar | já instalado em `~/.local/bin` |
+> **Legal:** O formato RAR é proprietário (Alexander Roshal / RARLAB). O Arkivo orquestra as ferramentas oficiais — você instala o `rar` se quiser **criar** `.rar`; para **extrair** basta o `unrar` (gratuito) ou o `7z`.
 
-## Rodar
+---
 
-```bash
-./run.sh                 # abre a janela
-./run.sh arquivo.rar     # abre já com um arquivo
+## ✨ Funcionalidades
+
+| Área | Status | Detalhes |
+|------|--------|----------|
+| 📂 **Abrir / Listar** | ✅ | RAR, ZIP, 7z, tar, tar.gz, tar.bz2, tar.xz — drag & drop ou `Ctrl+O` |
+| 📤 **Extrair** | ✅ | Pasta destino, progresso, cancelamento, extração parcial (seleção) |
+| 📦 **Criar** | ✅ | RAR (via `rar`), ZIP/7z/tar.* (via `7z`), nível 0–5, senha, múltiplas origens |
+| 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
+| 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe |
+| 👁 **Ver arquivo** | ✅ | `Alt+V` extrai para temp + abre com `xdg-open` |
+| ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
+| ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
+| 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
+| 📋 **Fila de tarefas** | 🔄 | Extração em fila, painel retrátil, cancelar individual/todas, progresso por tarefa |
+
+---
+
+## 🖼 Interface
+
+> Especificação completa em [`docs/DESIGN.md`](docs/DESIGN.md)
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│ Arkivo — backup.rar                                          [_][□][X]│
+├──────────────────────────────────────────────────────────────────────┤
+│ Arquivo  Comandos  Ferramentas  Favoritos  Opções  Ajuda              │
+├──────────────────────────────────────────────────────────────────────┤
+│ [＋ Adicionar] [⇩ Extrair] [✓ Testar] [👁 Ver] [🗑 Excluir] [🔍 Buscar]│
+├──────────────────────────────────────────────────────────────────────┤
+│ 📁 /home/user/backup.rar                                      [↑]    │
+├──────────────────────────────────────────────────────────────────────┤
+│ Nome              │ Tamanho │ Compact. │ Modificado    │ CRC32      │
+│ 📄 documento.pdf  │ 1.2 MB  │ 1.1 MB   │ 29/10 22:14   │ A1B2C3D4   │
+│ 📁 fotos/         │    —    │    —     │ 28/10 09:02   │            │
+│ 📄 fotos/img.jpg  │ 3.4 MB  │ 3.3 MB   │ 28/10 09:02   │ 99AA88BB   │
+├──────────────────────────────────────────────────────────────────────┤
+│ 3 itens, 4.6 MB (seleção: 0)          Taxa: 96%   [▓▓▓▓▓░ 45%]      │
+└──────────────────────────────────────────────────────────────────────┘
 ```
 
-Ou, sem o script:
+**Capturas de tela** *(em breve — contribua!)*
+
+| Janela principal | Diálogo "Novo arquivo" | Painel de tarefas |
+|:---:|:---:|:---:|
+| ![main](docs/screenshots/main.png) | ![create](docs/screenshots/create.png) | ![tasks](docs/screenshots/tasks.png) |
+
+---
+
+## 🚀 Instalação Rápida
+
+### Opção 1 — Script automático (recomendado)
 
 ```bash
-PYTHONPATH=src python3 -m arkivo
+git clone https://github.com/viniciuswerneck/arkivo.git
+cd arkivo
+./install.sh
 ```
 
-## Interface
+Instala em `~/.local/bin/arkivo`, ícones no tema hicolor, `.desktop` em `~/.local/share/applications`, associações MIME (`.rar`, `.zip`, `.7z`, `.tar.*`).
 
-O alvo é familiaridade imediata para quem vem do Windows: menu clássico,
-toolbar de ícones grandes (Adicionar, Extrair para, Testar, Ver, Excluir,
-Localizar, Assistente), lista com colunas ordenáveis e barra de status com
-contagem, tamanho e progresso. Especificação completa, atalhos e checklist de
-aceite em [`docs/DESIGN.md`](docs/DESIGN.md).
-
-## Documentação
-
-| Documento | Conteúdo |
-| :--- | :--- |
-| [`TAREFAS.md`](TAREFAS.md) | lista única de tarefas e progresso |
-| [`docs/PLANO_DE_ACAO.md`](docs/PLANO_DE_ACAO.md) | visão, fases, riscos, decisões |
-| [`docs/ARQUITETURA.md`](docs/ARQUITETURA.md) | camadas, API interna, concorrência |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | interface e paridade com o WinRAR |
-| [`AGENTS.md`](AGENTS.md) | regras para agentes de IA e DoD |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | ambiente, estilo, checklist de PR |
-| [`SECURITY.md`](SECURITY.md) | modelo de execução e riscos |
-| [`CHANGELOG.md`](CHANGELOG.md) | histórico de versões |
-
-## Testes
+### Opção 2 — Rodar direto do source (desenvolvimento)
 
 ```bash
+git clone https://github.com/viniciuswerneck/arkivo.git
+cd arkivo
+./run.sh                    # abre a janela
+./run.sh arquivo.rar        # abre já com um arquivo
+```
+
+### Opção 3 — Flatpak / AppImage *(em breve)*
+
+---
+
+## 📋 Requisitos
+
+| Dependência | Versão | Para quê | Ubuntu / Debian | Fedora | Arch |
+|-------------|--------|----------|-----------------|--------|------|
+| Python | ≥ 3.11 | Runtime | `python3` | `python3` | `python` |
+| PyGObject | — | Bindings GTK | `python3-gi` | `python3-gobject` | `python-gobject` |
+| GTK | 4 | Toolkit | `libgtk-4-1` | `gtk4` | `gtk4` |
+| libadwaita | 1 | Widgets GNOME | `libadwaita-1-0` | `libadwaita` | `libadwaita` |
+| **unrar** OU **7z** | — | Extrair | `unrar` / `p7zip-full` | `unrar` / `p7zip` | `unrar` / `7zip` |
+| **rar** | 7.x | Criar `.rar` | Baixar de [rarlab.com](https://rarlab.com) | Idem | Idem |
+
+> **Nota:** No Ubuntu 24.04+, GTK4, libadwaita e PyGObject já vêm pré-instalados.
+
+---
+
+## ⌨️ Atalhos de Teclado (estilo WinRAR)
+
+| Atalho | Ação | Menu / Botão |
+|--------|------|--------------|
+| `Ctrl+O` | Abrir arquivo | Arquivo → Abrir… |
+| `Ctrl+N` | Novo arquivo | Arquivo → Novo arquivo… |
+| `Ctrl+W` | Fechar arquivo | Arquivo → Fechar arquivo |
+| `Ctrl+Q` | Sair | Arquivo → Sair |
+| `Alt+E` / `Ctrl+E` | Extrair para… | Comandos → Extrair para… / Botão "Extrair para" |
+| `Alt+A` | Adicionar ao arquivo | Comandos → Adicionar… / Botão "Adicionar" |
+| `Alt+T` | Testar integridade | Comandos → Testar |
+| `Alt+V` | Ver arquivo | Comandos → Ver |
+| `Del` | Excluir do arquivo | Comandos → Excluir |
+| `Ctrl+F` | Localizar/Buscar | Comandos → Localizar… |
+| `Alt+W` | Assistente | Comandos → Assistente |
+| `Ctrl+A` | Selecionar tudo | — |
+| `F5` | Atualizar | Botão 🔄 na barra de endereço |
+| `Backspace` | Subir nível (no arquivo) | Botão ↑ na barra de endereço |
+| `Enter` / Duplo clique | Entrar pasta / Ver arquivo | — |
+
+---
+
+## 🧪 Testes
+
+```bash
+# Testes unitários + integração (criam arquivos reais em /tmp)
 PYTHONPATH=src python3 -m unittest discover -s tests -v
+
+# Smoke test sem sessão gráfica (CI)
+xvfb-run -a ./run.sh
 ```
 
-Os testes criam arquivos reais em diretório temporário (RAR, RAR com senha e ZIP).
-Smoke test sem sessão gráfica: `xvfb-run -a ./run.sh`.
+**O que é testado:**
+- ✅ Criação RAR → listagem → extração (round-trip)
+- ✅ RAR com senha (criar, listar, extrair)
+- ✅ Criação ZIP via 7z → listagem
+- ✅ Extração parcial (seleção de membros)
+- ✅ Formatação de tamanhos
 
-## Estrutura
+---
+
+## 📁 Estrutura do Projeto
 
 ```
 arkivo/
-├── run.sh                  # launcher a partir do código-fonte
-├── pyproject.toml
+├── .gitignore
+├── AGENTS.md                 # Instruções para agentes de IA
+├── CHANGELOG.md              # Histórico de versões
+├── CONTRIBUTING.md           # Guia de contribuição
+├── LICENSE                   # GPL-3.0-or-later
+├── README.md                 # Este arquivo
+├── SECURITY.md               # Modelo de segurança
+├── TAREFAS.md                # Lista única de tarefas + progresso
+├── arkivo.desktop            # Entrada de menu / associações MIME
+├── config.schema.json        # Schema de preferências
+├── icone.png                 # Ícone 652×671 (origem dos tamanhos 16–512px)
+├── splash.jpeg               # Splash 1408×768
+├── install.sh                # Instalação local (~/.local)
+├── pyproject.toml            # Configuração setuptools
+├── run.sh                    # Launcher direto do source
+├── docs/
+│   ├── ARQUITETURA.md        # Camadas, API, concorrência, decisões
+│   ├── DESIGN.md             # Especificação visual (paridade WinRAR)
+│   ├── PLANO_DE_ACAO.md      # Visão, fases, riscos, ADRs
+│   └── RESUMO_PROJETO.md     # Resumo executivo completo
 ├── src/arkivo/
-│   ├── app.py              # Adw.Application, tratamento de "abrir com"
-│   ├── window.py           # janela, lista, progresso, drag & drop
-│   └── backend.py          # rar/unrar/7z via subprocess (sem GTK)
-└── tests/test_backend.py
+│   ├── __init__.py
+│   ├── __main__.py
+│   ├── app.py                # Adw.Application, splash, HANDLES_OPEN
+│   ├── window.py             # Janela principal, UI, navegação, fila
+│   ├── backend.py            # subprocess rar/unrar/7z (SEM GTK)
+│   ├── items.py              # EntryItem (GObject para ColumnView)
+│   ├── prefs.py              # Persistência JSON (~/.config/arkivo)
+│   ├── create_dialog.py      # Diálogo "Novo arquivo" (Adw.MessageDialog)
+│   ├── task_queue.py         # Task + TaskQueue (GObject, fila sequencial)
+│   └── splash.py             # Splash screen
+└── tests/
+    └── test_backend.py       # Testes de integração (RAR, senha, ZIP)
 ```
 
-A separação é intencional: `backend.py` não importa GTK, então pode ser
-reutilizado por uma CLI ou por testes automatizados.
+**Princípio chave:** `backend.py` **não importa GTK** — permite testes sem display e reuso futuro por CLI.
 
-## Atalhos (atuais)
+---
 
-| Atalho | Ação |
-|---|---|
-| `Ctrl+O` | abrir arquivo |
-| `Ctrl+E` | extrair tudo |
+## 🗺 Roadmap
 
-Arrastar um arquivo compactado sobre a janela também o abre. O conjunto
-completo estilo WinRAR chega na Fase 1.
+| Fase | Foco | Progresso |
+|------|------|-----------|
+| **0** | Fundação (MVP) | ✅ 7/7 |
+| **1** | Paridade visual WinRAR | ✅ 8/8 |
+| **2** | Criar arquivos pela UI | ✅ 6/6 |
+| **3** | Seleção & extração parcial | ✅ 5/5 |
+| **4** | Fila de tarefas & cancelamento | 🔄 2/6 |
+| **5** | Manutenção (testar, reparar, comentários, SFX) | ⏳ 0/5 |
+| **6** | Integração desktop (ícone SVG, Nautilus, i18n) | ⏳ 0/6 |
+| **7** | Empacotamento (Flatpak, AppImage, CI) | ⏳ 0/5 |
+| **8** | Qualidade (testes UI, a11y, lint, manual) | ⏳ 0/7 |
+
+**Próximos passos imediatos:**
+- [ ] **F4-3** Persistir histórico da fila (`~/.local/state/arkivo/tarefas.json`)
+- [ ] **F4-6** Notificação do sistema (`notify-send` / `libnotify`)
+- [ ] **Fase 5** `rar t` (testar), `rar r` (reparar), comentários, add/remove em RAR, SFX
+
+Ver [`TAREFAS.md`](TAREFAS.md) para lista completa e [`docs/PLANO_DE_ACAO.md`](docs/PLANO_DE_ACAO.md) para visão estratégica.
+
+---
+
+## 🤝 Contribuindo
+
+Leia [`CONTRIBUTING.md`](CONTRIBUTING.md) para:
+- Configuração do ambiente
+- Estilo de código (código em inglês, UI/docs em pt-BR)
+- Commits [Conventional Commits](https://www.conventionalcommits.org/)
+- Checklist de Pull Request
+
+**Ideias de primeiras contribuições:**
+- 🐛 Corrigir bugs reportados nas [Issues](https://github.com/viniciuswerneck/arkivo/issues)
+- 🌐 Tradução pt-BR / en (gettext)
+- ♿ Acessibilidade (labels, navegação teclado, contraste)
+- 🧪 Testes de UI com Xvfb + pytest
+- 📦 Empacotamento Flatpak / AppImage
+
+---
+
+## 🔒 Segurança
+
+Veja [`SECURITY.md`](SECURITY.md). Resumo:
+- Sem `shell=True`, comandos como lista de argumentos
+- Sem rede, sem telemetria, sem auto-update
+- `rar`/`unrar`/`7z` executados localmente com argumentos controlados
+- Riscos conhecidos: zip-slip (mitigação planejada), senha visível em `ps` (aceito no MVP)
+
+**Reportar vulnerabilidade:** use **GitHub Security Advisories** (aba *Security* → *Report a vulnerability*).
+
+---
+
+## 📄 Licença
+
+**GPL-3.0-or-later** — veja [`LICENSE`](LICENSE).
+
+> O Arkivo é software livre; você pode redistribuí-lo e/ou modificá-lo sob os termos da GNU General Public License v3 (ou posterior).
+> O binário `rar` (RARLAB) é **trialware proprietário** — **não** está incluído nem redistribuído. O usuário o instala opcionalmente.
+
+---
+
+## 🙏 Créditos
+
+| Projeto | Autor | Licença | Uso no Arkivo |
+|---------|-------|---------|---------------|
+| **RAR / UnRAR** | Alexander Roshal (RARLAB) | Trialware / Freeware | Motor de criação/extração RAR |
+| **7-Zip** | Igor Pavlov | LGPL-2.1+ | Motor ZIP/7z/tar, fallback extração |
+| **GTK4** | GNOME Foundation | LGPL-2.1+ | Toolkit gráfico |
+| **libadwaita** | GNOME Foundation | LGPL-2.1+ | Widgets estilo GNOME |
+| **PyGObject** | GNOME Foundation | LGPL-2.1+ | Bindings Python para GObject |
+
+**Desenvolvido por [WerneckLab](https://lab.werneck.dev.br/)** — Vinícius Werneck
+
+---
+
+## 🔗 Links Úteis
+
+- 📦 **Repositório:** https://github.com/viniciuswerneck/arkivo
+- 🐛 **Issues:** https://github.com/viniciuswerneck/arkivo/issues
+- 📖 **Documentos:** [`docs/`](docs/)
+- 📋 **Tarefas:** [`TAREFAS.md`](TAREFAS.md)
+- 📜 **Changelog:** [`CHANGELOG.md`](CHANGELOG.md)
+- 💬 **Discussões:** https://github.com/viniciuswerneck/arkivo/discussions
+
+---
+
+<div align="center">
+
+**⭐ Se o Arkivo for útil para você, deixe uma estrela no GitHub!**
+
+Feito com ☕ por [WerneckLab](https://lab.werneck.dev.br/)
+
+</div>
