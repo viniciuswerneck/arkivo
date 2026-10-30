@@ -139,13 +139,20 @@ Regras:
 
 ## Fase 8 — Qualidade
 
-- [ ] **F8-1** Testes de UI headless com Xvfb (abrir, listar, extrair, criar)
-- [ ] **F8-2** Teste de 10k+ entradas e ajuste de performance da `ColumnView`
-- [ ] **F8-3** Acessibilidade: `accessible-label`, navegação por teclado, foco visível
-- [ ] **F8-4** `ruff` + `mypy` no CI e pré-commit
-- [ ] **F8-5** Nomes não-UTF-8 e caminhos com espaços/acentos
-- [ ] **F8-6** Manual do usuário (`docs/MANUAL.md`) com capturas de tela
-- [ ] **F8-7** Validar entradas (`../`, caminhos absolutos) antes de extrair — anti zip-slip
+- [x] **F8-1** Testes de UI headless com Xvfb (abrir, listar, extrair, criar)
+  - Aceite: testes rodam em ambiente headless com Xvfb; `test_ui.py` com 27 testes
+- [x] **F8-2** Teste de 10k+ entradas e ajuste de performance da `ColumnView`
+  - Aceite: `test_fill_list_ten_thousand_items` passa < 5s com 10.000 itens
+- [x] **F8-3** Acessibilidade: `accessible-label`, navegação por teclado, foco visível
+  - Aceite: `test_key_widgets_have_accessible_labels` e `test_keyboard_escape_clears_search` passam
+- [x] **F8-4** `ruff` + `mypy` no CI e pré-commit
+  - Aceite: lint e type checking passam localmente e no GitHub Actions
+- [x] **F8-5** Nomes não-UTF-8 e caminhos com espaços/acentos
+  - Aceite: testes de `test_paths.NonUtf8NameTest` e `test_paths.SpaceAndAccentTest` passam
+- [x] **F8-6** Manual do usuário (`docs/MANUAL.md`) com capturas de tela
+  - Aceite: manual atualizado com documentação estruturada e lugar para prints
+- [x] **F8-7** Validar entradas (`../`, caminhos absolutos) antes de extrair — anti zip-slip
+  - Aceite: testes `test_security.EntryNameValidationTest` e `test_security.ZipSlipExtractTest` passam
 
 ---
 

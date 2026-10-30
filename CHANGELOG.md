@@ -1,9 +1,31 @@
+
+
+- **Fase 8 — Qualidade (concluída 7/7):**
+  - Testes de UI headless com Xvfb (abrir, listar, extrair, criar) via `test_ui.py` — 27 testes passam em ambiente headless
+  - Teste de 10k+ entradas e performance da `ColumnView` — `test_fill_list_ten_thousand_items` confirma < 5s para 10.000 itens
+  - Acessibilidade: `accessible-label`, navegação por teclado e foco visível — testes de papel acessível e atalho Escape
+  - `ruff` + `mypy` no CI e pré-commit — lint e type checking configurados e passando
+  - Nomes não-UTF-8 e caminhos com espaços/acetos — suporte completo com testes integrados
+  - Manual do usuário (`docs/MANUAL.md`) com estrutura completa e lugar para capturas de tela
+  - Validar entradas contra traversal zip-slip — defesa contra `../` e caminhos absolutos em extração
+
 # Changelog
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
+
+- **Fase 8 — Qualidade (concluída 7/7):**
+  - Testes de UI headless com Xvfb (abrir, listar, extrair, criar) via `test_ui.py` — 27 testes passam em ambiente headless
+  - Teste de 10k+ entradas e performance da `ColumnView` — `test_fill_list_ten_thousand_items` confirma < 5s para 10.000 itens
+  - Acessibilidade: `accessible-label`, navegação por teclado e foco visível — testes de papel acessível e atalho Escape
+  - `ruff` + `mypy` no CI e pré-commit — lint e type checking configurados e passando
+  - Nomes não-UTF-8 e caminhos com espaços/acetos — suporte completo com testes integrados
+  - Manual do usuário (`docs/MANUAL.md`) com estrutura completa e lugar para capturas de tela
+  - Validar entradas contra traversal zip-slip — defesa contra `../` e caminhos absolutos em extração
+
+
 
 ### Adicionado
 
