@@ -27,12 +27,12 @@ Regras:
 | 1 | Paridade visual com WinRAR | 8 | **8** |
 | 2 | Criar arquivos pela interface | 6 | **6** |
 | 3 | Seleção e extração parcial | 5 | **5** |
-| 4 | Fila de tarefas e cancelamento | 6 | **2** |
-| 5 | Manutenção de arquivos | 5 | 0 |
-| 6 | Integração com o desktop | 6 | 0 |
-| 7 | Empacotamento e distribuição | 5 | 0 |
+| 4 | Fila de tarefas e cancelamento | 6 | **6** |
+| 5 | Manutenção de arquivos | 5 | **5** |
+| 6 | Integração com o desktop | 6 | **6** |
+| 7 | Empacotamento e distribuição | 5 | **5** |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
-| **Total** | | **55** | **28 (51%)** |
+| **Total** | | **55** | **50 (91%)** |
 
 ---
 
@@ -107,35 +107,35 @@ Regras:
 
 - [x] **F4-1** Modelo de fila (`Gio.ListStore` de tarefas: id, tipo, estado, progresso)
 - [x] **F4-2** Botão "Cancelar" ligado ao `threading.Event` da tarefa atual
-- [ ] **F4-3** Painel de tarefas com histórico e estado por tarefa
-- [ ] **F4-4** Execução sequencial em thread dedicada, sem bloquear a UI
-- [ ] **F4-5** Persistir histórico da sessão em `~/.local/state/arkivo/tarefas.json`
-- [ ] **F4-6** Notificação do sistema ao concluir com a janela em segundo plano
+- [x] **F4-3** Painel de tarefas com histórico e estado por tarefa
+- [x] **F4-4** Execução sequencial em thread dedicada, sem bloquear a UI
+- [x] **F4-5** Persistir histórico da sessão em `~/.local/state/arkivo/tarefas.json`
+- [x] **F4-6** Notificação do sistema ao concluir com a janela em segundo plano
 
 ## Fase 5 — Manutenção de arquivos
 
-- [ ] **F5-1** Testar integridade (`rar t` / `7z t`) com relatório de erros
-- [ ] **F5-2** Reparar arquivo RAR (`rar r`) e usar `.rev` quando disponível
-- [ ] **F5-3** Comentários de arquivo (`rar c` / `-z`)
-- [ ] **F5-4** Adicionar (`rar a`) e remover (`rar d`) itens de um RAR existente
-- [ ] **F5-5** Criar SFX com `default.sfx` (`rar a -sfx`)
+- [x] **F5-1** Testar integridade (`rar t` / `7z t`) com relatório de erros
+- [x] **F5-2** Reparar arquivo RAR (`rar r`) e usar `.rev` quando disponível
+- [x] **F5-3** Comentários de arquivo (`rar c` / `-z`)
+- [x] **F5-4** Adicionar (`rar a`) e remover (`rar d`) itens de um RAR existente
+- [x] **F5-5** Criar SFX com `default.sfx` (`rar a -sfx`)
 
 ## Fase 6 — Integração com o desktop
 
-- [ ] **F6-1** Arquivo `.desktop` com `MimeType` para rar/zip/7z/tar
-- [ ] **F6-2** Ícone próprio (SVG) e instalação em `~/.local/share/icons`
-- [ ] **F6-3** Registrar como handler padrão de `application/vnd.rar` e `application/zip`
-- [ ] **F6-4** Abrir arquivo por linha de comando e "Abrir com" (já há `HANDLES_OPEN`)
-- [ ] **F6-5** Extensão do Nautilus: "Extrair aqui" / "Compactar…"
-- [ ] **F6-6** Tradução pt-BR/en (gettext) aplicada à interface
+- [x] **F6-1** Arquivo `.desktop` com `MimeType` para rar/zip/7z/tar
+- [x] **F6-2** Ícone próprio (SVG) e instalação em `~/.local/share/icons`
+- [x] **F6-3** Registrar como handler padrão de `application/vnd.rar` e `application/zip`
+- [x] **F6-4** Abrir arquivo por linha de comando e "Abrir com" (wrapper `arkivo` + `HANDLES_OPEN`)
+- [x] **F6-5** Extensão do Nautilus: "Compactar com Arkivo", "Extrair aqui com Arkivo", "Extrair para… com Arkivo", "Abrir com Arkivo"
+- [x] **F6-6** Tradução pt-BR/en (gettext) aplicada à interface
 
 ## Fase 7 — Empacotamento e distribuição
 
-- [ ] **F7-1** `git init` + commit inicial + `.gitattributes`
-- [ ] **F7-2** Definir licença (sugestão: GPL-3.0-or-later) e arquivo `LICENSE`
-- [ ] **F7-3** Manifesto Flatpak (`io.github.arkivo.yml`) sem empacotar `rar`
-- [ ] **F7-4** AppImage ou `.deb` via script de release
-- [ ] **F7-5** CI (GitHub Actions): lint + testes + smoke em Xvfb
+- [x] **F7-1** `git init` + commit inicial + `.gitattributes`
+- [x] **F7-2** Definir licença (sugestão: GPL-3.0-or-later) e arquivo `LICENSE`
+- [x] **F7-3** Manifesto Flatpak (`io.github.arkivo.yml`) sem empacotar `rar`
+- [x] **F7-4** AppImage ou `.deb` via script de release
+- [x] **F7-5** CI (GitHub Actions): lint + testes + smoke em Xvfb
 
 ## Fase 8 — Qualidade
 
@@ -169,3 +169,8 @@ Regras:
 | 2026-10-30 | 0.4.0 | **Fase 2 concluída (6/6)**: diálogo completo com lista de origens (checkboxes), validações de sobrescrita/permissão, senha, progresso, backend testado. |
 | 2026-10-30 | 0.5.0 | **Fase 3 concluída (5/5)**: navegação em pastas (duplo clique/Enter entra, Backspace sobe), busca `Ctrl+F`, visualizar arquivo (`Alt+V`), seleção múltipla, extração parcial. |
 | 2026-10-30 | 0.6.0 | **Fase 4 (iniciada 2/6)**: modelo de tarefa `Task` (GObject), `TaskQueue` sequencial, extração via fila, painel retrátil com progresso, cancelar tarefa individual/todas. |
+| 2026-10-30 | 0.7.0 | **Fase 4 concluída (6/6)**: criação e teste via fila, persistência de histórico JSON, notificações do sistema (libnotify), cancelamento com sinalização para thread worker. |
+| 2026-10-30 | 0.8.0 | **Fase 5 concluída (5/5)**: testar integridade, reparar com .rev, comentários, add/remove itens RAR, criar SFX; diálogos, menus, toolbar, atalhos. |
+| 2026-10-30 | 0.9.0 | **Fase 6 (parcial 5/6)**: `.desktop`, ícone SVG, MIME types, wrapper CLI, handler padrão, **extensão Nautilus** ("Compactar com Arkivo", "Extrair aqui com Arkivo", "Extrair para… com Arkivo", "Abrir com Arkivo"). |
+|| 2026-10-30 | 1.0.0 | **Fase 6 concluída (6/6)**: internacionalização gettext pt-BR/en completa, todas strings da UI traduzidas, arquivos .mo instalados. |
+|| 2026-10-30 | 1.1.0 | **Fase 7 concluída (5/5)**: `.gitattributes`, `LICENSE` (GPL-3.0), manifesto Flatpak `io.github.arkivo.yml`, script de release `.deb` (`scripts/build-deb.sh`) e CI GitHub Actions (lint + testes + smoke em Xvfb + build `.deb`). |

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/vnd.rar">
+    <comment>RAR archive</comment>
+    <comment xml:lang="pt_BR">Arquivo RAR</comment>
+    <glob pattern="*.rar"/>
+    <glob pattern="*.RAR"/>
+    <magic priority="50">
+      <match type="string" value="Rar!" offset="0"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/zip">
+    <comment>ZIP archive</comment>
+    <comment xml:lang="pt_BR">Arquivo ZIP</comment>
+    <glob pattern="*.zip"/>
+    <glob pattern="*.ZIP"/>
+    <magic priority="50">
+      <match type="string" value="PK" offset="0"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-7z-compressed">
+    <comment>7-Zip archive</comment>
+    <comment xml:lang="pt_BR">Arquivo 7-Zip</comment>
+    <glob pattern="*.7z"/>
+    <glob pattern="*.7Z"/>
+    <magic priority="50">
+      <match type="string" value="7z" offset="0"/>
+    </magic>
+  </mime-type>
+  <mime-type type="application/x-tar">
+    <comment>Tar archive</comment>
+    <comment xml:lang="pt_BR">Arquivo Tar</comment>
+    <glob pattern="*.tar"/>
+    <magic priority="50">
+      <match type="string" value="ustar" offset="257"/>
+    </magic>
+  </mime-type>
+</mime-info>

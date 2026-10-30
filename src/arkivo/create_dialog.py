@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import threading
 from pathlib import Path
 
 import gi
@@ -11,13 +10,63 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from . import backend  # noqa: E402
+from .i18n import _  # noqa: E402
+
+# Rótulo exibido no ComboRow → extensão do arquivo.
+FORMAT_EXTENSIONS = {
+    "RAR": ".rar",
+    "ZIP": ".zip",
+    "7z": ".7z",
+    "tar.gz": ".tar.gz",
+    "tar.bz2": ".tar.bz2",
+    "tar.xz": ".tar.xz",
+}
+
+# Extensões compostas precisam ser removidas por inteiro ao trocar o formato.
+_KNOWN_SUFFIXES = (
+    ".tar.gz",
+    ".tar.bz2",
+    ".tar.xz",
+    ".tar.zst",
+    ".tar",
+    ".rar",
+    ".zip",
+    ".7z",
+    ".gz",
+    ".bz2",
+    ".xz",
+)
+
+
+def _selected_format(row: Adw.ComboRow) -> str:
+    """Retorna o texto selecionado, tolerando ``Gtk.StringObject``."""
+    item = row.get_selected_item()
+    if item is None:
+        return ""
+    if hasattr(item, "get_string"):
+        return item.get_string()
+    return str(item)
+
+
+def _with_archive_extension(path: Path, extension: str) -> Path:
+    """Troca a extensão de arquivo compactado, inclusive as compostas."""
+    name = path.name
+    lowered = name.lower()
+    for suffix in _KNOWN_SUFFIXES:
+        if lowered.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return path.with_name(name + extension)
 
 
 class CreateArchiveDialog(Adw.MessageDialog):
-    """Diálogo modal para criar um novo arquivo compactado."""
+    """Diálogo modal para criar um novo arquivo compactado.
+
+    Apenas coleta a configuração; a criação real ocorre na fila de tarefas da janela.
+    """
 
     __gtype_name__ = "CreateArchiveDialog"
 
@@ -25,8 +74,8 @@ class CreateArchiveDialog(Adw.MessageDialog):
         super().__init__(**kwargs)
         self.set_transient_for(parent)
         self.set_modal(True)
-        self.set_heading("Novo arquivo compactado")
-        self.set_body("Configure o arquivo a ser criado")
+        self.set_heading(_("Novo arquivo compactado"))
+        self.set_body(_("Configure o arquivo a ser criado"))
 
         self._parent = parent
         self._sources: list[Path] = []
@@ -43,14 +92,14 @@ class CreateArchiveDialog(Adw.MessageDialog):
         content.set_margin_end(12)
 
         # Linha: arquivo de destino
-        dest_row = Adw.EntryRow(title="Arquivo")
+        dest_row = Adw.EntryRow(title=_("Arquivo"))
         dest_row.set_text(str(Path.home() / "novo_arquivo.rar"))
         dest_row.add_suffix(self._folder_button(dest_row))
         content.append(dest_row)
         self._dest_row = dest_row
 
         # Formato
-        fmt_row = Adw.ComboRow(title="Formato", subtitle="Escolha o formato do arquivo")
+        fmt_row = Adw.ComboRow(title=_("Formato"), subtitle=_("Escolha o formato do arquivo"))
         fmt_model = Gtk.StringList()
         for name in ("RAR", "ZIP", "7z", "tar.gz", "tar.bz2", "tar.xz"):
             fmt_model.append(name)
@@ -61,7 +110,9 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self._fmt_row = fmt_row
 
         # Nível de compressão
-        level_row = Adw.SpinRow(title="Nível de compressão", subtitle="0 = armazenar, 5 = máximo")
+        level_row = Adw.SpinRow(
+            title=_("Nível de compressão"), subtitle=_("0 = armazenar, 5 = máximo")
+        )
         level_row.set_adjustment(Gtk.Adjustment(lower=0, upper=5, step_increment=1))
         level_row.set_value(3)
         level_row.set_numeric(True)
@@ -69,11 +120,11 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self._level_row = level_row
 
         # Senha
-        pwd_row = Adw.PasswordEntryRow(title="Senha (opcional)")
+        pwd_row = Adw.PasswordEntryRow(title=_("Senha (opcional)"))
         content.append(pwd_row)
         self._pwd_row = pwd_row
 
-        confirm_row = Adw.PasswordEntryRow(title="Confirmar senha")
+        confirm_row = Adw.PasswordEntryRow(title=_("Confirmar senha"))
         content.append(confirm_row)
         self._confirm_row = confirm_row
 
@@ -81,7 +132,7 @@ class CreateArchiveDialog(Adw.MessageDialog):
         content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         # Título "Arquivos a adicionar"
-        label = Gtk.Label(label="Arquivos a adicionar", xalign=0.0)
+        label = Gtk.Label(label=_("Arquivos a adicionar"), xalign=0.0)
         label.add_css_class("heading")
         content.append(label)
 
@@ -103,15 +154,15 @@ class CreateArchiveDialog(Adw.MessageDialog):
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         btn_box.set_halign(Gtk.Align.END)
 
-        add_file_btn = Gtk.Button(label="Adicionar arquivo…")
+        add_file_btn = Gtk.Button(label=_("Adicionar arquivo…"))
         add_file_btn.connect("clicked", lambda *_: self._add_files())
         btn_box.append(add_file_btn)
 
-        add_folder_btn = Gtk.Button(label="Adicionar pasta…")
+        add_folder_btn = Gtk.Button(label=_("Adicionar pasta…"))
         add_folder_btn.connect("clicked", lambda *_: self._add_folders())
         btn_box.append(add_folder_btn)
 
-        remove_btn = Gtk.Button(label="Remover selecionado")
+        remove_btn = Gtk.Button(label=_("Remover selecionado"))
         remove_btn.connect("clicked", self._remove_selected)
         btn_box.append(remove_btn)
 
@@ -125,8 +176,8 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self.set_extra_child(content)
 
     def _build_responses(self) -> None:
-        self.add_response("cancel", "Cancelar")
-        self.add_response("create", "Criar")
+        self.add_response("cancel", _("Cancelar"))
+        self.add_response("create", _("Criar"))
         self.set_response_enabled("create", False)
         self.set_default_response("create")
         self.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
@@ -134,20 +185,18 @@ class CreateArchiveDialog(Adw.MessageDialog):
 
     def _folder_button(self, entry_row: Adw.EntryRow) -> Gtk.Button:
         btn = Gtk.Button.new_from_icon_name("folder-open-symbolic")
-        btn.set_tooltip_text("Escolher pasta de destino")
+        btn.set_tooltip_text(_("Escolher pasta de destino"))
         btn.connect("clicked", lambda *_: self._choose_dest(entry_row))
         return btn
 
     def _choose_dest(self, entry_row: Adw.EntryRow) -> None:
         dialog = Gtk.FileDialog()
-        dialog.set_title("Salvar arquivo compactado como")
+        dialog.set_title(_("Salvar arquivo compactado como"))
         dialog.set_modal(True)
         dialog.set_initial_name("novo_arquivo.rar")
         dialog.save(self._parent, None, lambda d, r: self._on_dest_chosen(d, r, entry_row))
 
-    def _on_dest_chosen(
-        self, dialog: Gtk.FileDialog, result, entry_row: Adw.EntryRow
-    ) -> None:
+    def _on_dest_chosen(self, dialog: Gtk.FileDialog, result, entry_row: Adw.EntryRow) -> None:
         try:
             file = dialog.save_finish(result)
         except GLib.Error:
@@ -157,22 +206,14 @@ class CreateArchiveDialog(Adw.MessageDialog):
             self._validate()
 
     def _on_format_changed(self, row: Adw.ComboRow, _pspec) -> None:
-        fmt = row.get_selected_item()
-        ext_map = {
-            "RAR": ".rar",
-            "ZIP": ".zip",
-            "7z": ".7z",
-            "tar.gz": ".tar.gz",
-            "tar.bz2": ".tar.bz2",
-            "tar.xz": ".tar.xz",
-        }
+        fmt = _selected_format(row)
+        new_ext = FORMAT_EXTENSIONS.get(fmt, ".rar")
         current = Path(self._dest_row.get_text())
-        new_ext = ext_map.get(fmt, ".rar")
-        if current.suffix != new_ext:
-            self._dest_row.set_text(current.with_suffix(new_ext).as_posix())
+        self._dest_row.set_text(_with_archive_extension(current, new_ext).as_posix())
         self._validate()
 
-    def _make_source_row(self, path: str) -> Gtk.Widget:
+    def _make_source_row(self, item) -> Gtk.Widget:
+        path = item.get_string() if hasattr(item, "get_string") else str(item)
         row = Adw.ActionRow()
         row.set_title(os.path.basename(path))
         row.set_subtitle(path)
@@ -187,7 +228,7 @@ class CreateArchiveDialog(Adw.MessageDialog):
 
     def _add_files(self) -> None:
         dialog = Gtk.FileDialog()
-        dialog.set_title("Escolher arquivos")
+        dialog.set_title(_("Escolher arquivos"))
         dialog.set_modal(True)
         dialog.set_select_multiple(True)
         dialog.open(self._parent, None, self._on_files_chosen)
@@ -209,7 +250,7 @@ class CreateArchiveDialog(Adw.MessageDialog):
 
     def _add_folders(self) -> None:
         dialog = Gtk.FileDialog()
-        dialog.set_title("Escolher pastas")
+        dialog.set_title(_("Escolher pastas"))
         dialog.set_modal(True)
         dialog.set_select_multiple(True)
         dialog.select_folder(self._parent, None, self._on_folders_chosen)
@@ -253,16 +294,16 @@ class CreateArchiveDialog(Adw.MessageDialog):
 
     def _validate(self) -> bool:
         dest = self._dest_row.get_text().strip()
-        fmt = self._fmt_row.get_selected_item()
+        fmt = _selected_format(self._fmt_row)
         has_sources = len(self._sources) > 0
         pwd = self._pwd_row.get_text()
         confirm = self._confirm_row.get_text()
 
         ok = bool(dest and has_sources)
-        
+
         # Verifica se arquivo já existe
         if ok and Path(dest).expanduser().exists():
-            self._status.set_text("Arquivo já existe — será sobrescrito")
+            self._status.set_text(_("Arquivo já existe — será sobrescrito"))
             self._status.add_css_class("warning")
         else:
             self._status.remove_css_class("warning")
@@ -270,16 +311,16 @@ class CreateArchiveDialog(Adw.MessageDialog):
         if pwd or confirm:
             ok = ok and pwd == confirm
             if pwd and pwd != confirm:
-                self._status.set_text("Senhas não coincidem")
+                self._status.set_text(_("Senhas não coincidem"))
                 self._status.add_css_class("error")
             else:
                 self._status.remove_css_class("error")
-                if not self._status.get_text().startswith("Arquivo já existe"):
+                if not self._status.get_text().startswith(_("Arquivo já existe")):
                     self._status.set_text("")
 
         if fmt == "RAR" and not self._tools.rar:
             ok = False
-            self._status.set_text("Formato RAR requer binário 'rar' instalado")
+            self._status.set_text(_("Formato RAR requer binário 'rar' instalado"))
             self._status.add_css_class("error")
 
         # Verifica permissão de escrita no destino
@@ -293,20 +334,19 @@ class CreateArchiveDialog(Adw.MessageDialog):
                 test_file.unlink()
             except (OSError, PermissionError):
                 ok = False
-                self._status.set_text("Sem permissão para escrever no destino")
+                self._status.set_text(_("Sem permissão para escrever no destino"))
                 self._status.add_css_class("error")
 
         self.set_response_enabled("create", ok)
         return ok
 
-    def do_response(self, response: str) -> None:
-        if response != "create":
-            return
+    def get_config(self) -> dict | None:
+        """Retorna a configuração se válida, senão None."""
         if not self._validate():
-            return
+            return None
 
         dest = Path(self._dest_row.get_text().strip()).expanduser()
-        fmt = self._fmt_row.get_selected_item()
+        fmt = _selected_format(self._fmt_row)
         level = int(self._level_row.get_value())
         pwd = self._pwd_row.get_text() or None
 
@@ -320,44 +360,14 @@ class CreateArchiveDialog(Adw.MessageDialog):
         }
         backend_fmt = fmt_map.get(fmt, "rar")
 
-        self.set_response_enabled("create", False)
-        self._status.set_text("Criando arquivo…")
-        self._status.remove_css_class("error")
+        return {
+            "dest": dest,
+            "sources": self._sources,
+            "fmt": backend_fmt,
+            "level": level,
+            "password": pwd,
+        }
 
-        cancel_evt = threading.Event()
-
-        def worker() -> None:
-            try:
-                backend.create_archive(
-                    dest,
-                    self._sources,
-                    fmt=backend_fmt,
-                    level=level,
-                    password=pwd,
-                    on_progress=lambda frac, msg: GLib.idle_add(self._on_progress, frac, msg),
-                    cancel=cancel_evt,
-                )
-            except backend.ArchiveError as exc:
-                GLib.idle_add(self._finish, str(exc))
-            else:
-                GLib.idle_add(self._finish, None)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_progress(self, fraction: float | None, message: str) -> bool:
-        if fraction is None:
-            self._status.set_text(f"Criando… {message}")
-        else:
-            self._status.set_text(f"Criando… {fraction:.0%} {message}")
-        return GLib.SOURCE_REMOVE
-
-    def _finish(self, error: str | None) -> bool:
-        self.set_response_enabled("create", True)
-        if error:
-            self._status.set_text(f"Erro: {error}")
-            self._status.add_css_class("error")
-        else:
-            self._status.set_text("Concluído")
-            self._status.remove_css_class("error")
-            GLib.timeout_add(800, lambda: self.response("create") or False)
-        return GLib.SOURCE_REMOVE
+    def do_response(self, response: str) -> None:
+        # A criação real é feita pela janela via task queue
+        pass

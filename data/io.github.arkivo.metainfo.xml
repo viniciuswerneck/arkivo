@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.arkivo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Arkivo</name>
+  <summary>Gerenciador de arquivos compactados para Linux</summary>
+  <summary xml:lang="en">Archive manager for Linux</summary>
+  <description>
+    <p>
+      Arkivo cria, abre, lista, testa e extrai arquivos RAR, ZIP, 7z e tar.
+      A interface GTK4/libadwaita segue o layout funcional do WinRAR para
+      reduzir a curva de aprendizado de quem vem do Windows.
+    </p>
+    <p xml:lang="en">
+      Arkivo creates, opens, lists, tests and extracts RAR, ZIP, 7z and tar
+      archives. Its GTK4/libadwaita interface follows the WinRAR functional
+      layout to ease the transition for Windows users.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.arkivo.desktop</launchable>
+  <url type="homepage">https://lab.werneck.dev.br/</url>
+  <url type="bugtracker">https://github.com/viniciuswerneck/arkivo/issues</url>
+  <developer id="dev.werneck.lab">
+    <name>WerneckLab</name>
+  </developer>
+  <categories>
+    <category>Utility</category>
+    <category>Archiving</category>
+    <category>GTK</category>
+  </categories>
+  <keywords>
+    <keyword>archive</keyword>
+    <keyword>rar</keyword>
+    <keyword>zip</keyword>
+    <keyword>7z</keyword>
+    <keyword>tar</keyword>
+    <keyword>extract</keyword>
+    <keyword>compress</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-10-30">
+      <description>
+        <p>Primeira versão completa: abertura, extração, criação, manutenção,
+        fila de tarefas, integração com o desktop e acessibilidade.</p>
+      </description>
+    </release>
+  </releases>
+</component>

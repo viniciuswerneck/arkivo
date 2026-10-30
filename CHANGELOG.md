@@ -7,13 +7,43 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
-- **Fase 4 — Fila de tarefas e cancelamento (iniciada):**
-  - Modelo `Task` (GObject) com propriedades: id, tipo, status, progresso, mensagem.
-  - `TaskQueue` com execução sequencial, callbacks para UI.
-  - Extração de arquivos agora usa a fila de tarefas.
+- **Fase 6 — Integração com o desktop (concluída 6/6):**
+  - Arquivo `.desktop` (`data/arkivo.desktop`) com `MimeType` para RAR, ZIP, 7z, tar, gzip, bzip2, xz, lzma, compress.
+  - Ícone SVG próprio (`data/arkivo.svg`) instalado em `~/.local/share/icons/hicolor/scalable/apps/`.
+  - Wrapper script `arkivo` instalado em `~/.local/bin/` para execução via CLI e `.desktop`.
+  - Arquivo MIME package (`arkivo.xml`) registra tipos e magic bytes; `update-mime-database` atualiza cache.
+  - `xdg-mime` define Arkivo como handler padrão para `application/vnd.rar`, `application/zip`, `application/x-7z-compressed`, `application/x-tar`.
+  - Integração GTK: `Gio.ApplicationFlags.HANDLES_OPEN` já implementado; `do_open()` carrega arquivo passado por argumento.
+  - **Extensão Nautilus** (`data/arkivo-nautilus.py`) instalada em `~/.local/share/nautilus-python/extensions/`:
+    - "Compactar com Arkivo" — cria novo arquivo com itens selecionados (arquivos/pastas).
+    - "Extrair aqui com Arkivo" — extrai arquivos na pasta atual.
+    - "Extrair para… com Arkivo" — escolhe pasta de destino.
+    - "Abrir com Arkivo" — abre arquivo no Arkivo para visualizar.
+    - Funciona em arquivos, pastas e clique no fundo da janela.
+  - **Internacionalização (i18n) completa** com gettext:
+    - Infraestrutura `src/arkivo/i18n.py` com suporte a pt_BR/en.
+    - Todas as strings da UI marcadas com `_()` (menus, toolbar, diálogos, status, notificações).
+    - Arquivos `.po`/`mo` para pt_BR e en instalados em `~/.local/share/locale/`.
+    - Detecção automática de idioma via `LANG` / `locale`.
+
+- **Fase 5 — Manutenção de arquivos (concluída):**
+  - Teste de integridade (`rar t` / `7z t`) via fila de tarefas com relatório de progresso.
+  - Reparação de arquivos RAR (`rar r`) com suporte a volumes de recuperação `.rev`.
+  - Visualização e edição de comentários de arquivo (`rar c` / `-z` via arquivo temporário).
+  - Adição (`rar a`) e remoção (`rar d`) de itens em arquivos RAR existentes.
+  - Criação de arquivos auto-extraíveis (SFX) com `rar a -sfx[module]`.
+  - Diálogos dedicados: Reparar, Comentário, Criar SFX; confirmação para exclusão.
+  - Integração na UI: menus, toolbar (ícones: Reparar, SFX), atalhos (Alt+R, Alt+C, Alt+S), menu de contexto.
+
+- **Fase 4 — Fila de tarefas e cancelamento (concluída):**
+  - Modelo `Task` (GObject) com propriedades: id, tipo, status, progresso, mensagem, timestamp.
+  - `TaskQueue` com execução sequencial, callbacks para UI, persistência de histórico em JSON.
+  - Extração, criação e teste de integridade agora usam a fila de tarefas.
   - Painel retrátil de tarefas (mostra/oculta automaticamente) com barra de progresso por tarefa.
-  - Cancelamento de tarefa individual e "Cancelar todas".
+  - Cancelamento de tarefa individual e "Cancelar todas" com sinalização para thread worker.
   - Limpeza de tarefas concluídas.
+  - Histórico de tarefas persistido em `~/.local/state/arkivo/tarefas.json` (máx. 100 entradas).
+  - Notificação do sistema (libnotify) ao concluir tarefas com janela em segundo plano.
 
 - **Fase 3 — Seleção e extração parcial:**
   - Navegação em pastas (duplo clique/Enter entra, Backspace sobe).
@@ -46,6 +76,13 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   - Script `install.sh` para instalação local.
 
 - Documentação: `AGENTS.md`, `TAREFAS.md`, `docs/PLANO_DE_ACAO.md`, `docs/ARQUITETURA.md`, `docs/DESIGN.md`, `CONTRIBUTING.md`, `SECURITY.md`.
+
+- **Fase 7 — Empacotamento e distribuição (concluída 5/5):**
+  - `.gitattributes` na raiz do repositório (regras de exportação para arquivos de release).
+  - `LICENSE` (GPL-3.0-or-later) já presente no repositório.
+  - Manifesto Flatpak `io.github.arkivo.yml` (sem empacotar `rar`, trialware).
+  - Script de release `.deb`: `scripts/build-deb.sh` (gera `dist/arkivo_<versão>_all.deb`).
+  - CI GitHub Actions (`.github/workflows/ci.yml`): lint (ruff + mypy), testes backend em Xvfb, smoke test da janela, build do `.deb` e upload do artefato.
 
 ## [0.1.0] — 2026-10-30
 

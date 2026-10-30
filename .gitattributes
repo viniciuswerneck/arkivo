@@ -1,0 +1,23 @@
+# Tratamento de fim de linha
+* text=auto
+
+# Documentação — exportar para arquivos de release, não para o pacote
+docs/* export-ignore
+*.md export-ignore
+
+# Não versionar caches e artefatos de build
+__pycache__/ export-ignore
+*.pyc export-ignore
+.mypy_cache/ export-ignore
+.ruff_cache/ export-ignore
+build/ export-ignore
+dist/ export-ignore
+
+# Testes internos — úteis no repo, não no pacote instalado
+tests/* export-ignore
+
+# CI local do repositório
+.github/* export-ignore
+
+# Po compilar no momento da instalação/flatpak
+po/*.mo export-ignore

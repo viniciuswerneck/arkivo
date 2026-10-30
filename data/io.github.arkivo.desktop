@@ -1,0 +1,19 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Arkivo
+GenericName=Archive Manager
+GenericName[pt_BR]=Gerenciador de arquivos compactados
+Comment=Frontend gráfico para rar, unrar e 7z no Linux
+Comment[pt_BR]=Interface gráfica para rar, unrar e 7z no Linux
+Exec=arkivo %F
+TryExec=arkivo
+Icon=io.github.arkivo
+Terminal=false
+Categories=Utility;Archiving;GTK;
+MimeType=application/vnd.rar;application/x-rar;application/zip;application/x-7z-compressed;application/x-tar;application/gzip;application/x-bzip2;application/x-xz;application/x-lzma;application/x-compress;
+StartupNotify=true
+StartupWMClass=io.github.arkivo
+X-GNOME-UsesNotifications=true
+Keywords=archive;rar;zip;7z;tar;extract;compress;
+Keywords[pt_BR]=arquivo;rar;zip;7z;tar;extrair;compactar;

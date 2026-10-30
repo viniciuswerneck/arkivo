@@ -1,0 +1,64 @@
+# Manifesto Flatpak do Arkivo.
+#
+# Construir:
+#   flatpak-builder --user --install --force-clean build-dir io.github.arkivo.yml
+#
+# O binário `rar` NÃO é empacotado (trialware). A extração usa o 7-Zip
+# compilado abaixo; criação de RAR continua exigindo `rar` no host.
+app-id: io.github.arkivo
+runtime: org.gnome.Platform
+runtime-version: "50"
+sdk: org.gnome.Sdk
+command: arkivo
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # O app precisa abrir e gravar em arquivos escolhidos pelo usuário.
+  - --filesystem=host
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.gtk.vfs.*
+
+modules:
+  # Motor de extração/compactação livre. `7zz` é o CLI oficial do 7-Zip.
+  - name: p7zip
+    buildsystem: simple
+    build-commands:
+      - make -C CPP/7zip/Bundles/Alone2 -f makefile.gcc -j${FLATPAK_BUILDER_N_JOBS:-1}
+      - install -Dm755 CPP/7zip/Bundles/Alone2/_o/7zz /app/bin/7z
+    sources:
+      - type: archive
+        url: https://github.com/ip7z/7zip/releases/download/24.09/7z2409-src.tar.xz
+        sha256: 49c05169f49572c1128453579af1632a952409ced028259381dac30726b6133a
+
+  - name: arkivo
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/arkivo
+      - cp -r src data po splash.jpeg /app/lib/arkivo/
+      - install -Dm755 packaging/arkivo-flatpak.sh /app/bin/arkivo
+      - install -Dm644 data/io.github.arkivo.desktop /app/share/applications/io.github.arkivo.desktop
+      - install -Dm644 data/io.github.arkivo.metainfo.xml /app/share/metainfo/io.github.arkivo.metainfo.xml
+      - install -Dm644 data/io.github.arkivo.svg /app/share/icons/hicolor/scalable/apps/io.github.arkivo.svg
+      - install -Dm644 data/io.github.arkivo.png /app/share/icons/hicolor/512x512/apps/io.github.arkivo.png
+      - install -Dm644 data/arkivo.xml /app/share/mime/packages/arkivo.xml
+      - |
+        for po in po/*.po; do
+          lang=$(basename "$po" .po)
+          install -d "/app/share/locale/$lang/LC_MESSAGES"
+          msgfmt -o "/app/share/locale/$lang/LC_MESSAGES/arkivo.mo" "$po"
+        done
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .git
+          - .github
+          - .mypy_cache
+          - .ruff_cache
+          - build
+          - build-dir
+          - dist
+          - "**/__pycache__"

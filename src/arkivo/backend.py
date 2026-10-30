@@ -11,9 +11,9 @@ import re
 import shutil
 import subprocess
 import threading
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
 
 UNRAR = "unrar"
 RAR = "rar"
@@ -33,6 +33,52 @@ ProgressCallback = Callable[[float | None, str], None]
 
 class ArchiveError(RuntimeError):
     """Falha ao executar uma operação de arquivo."""
+
+
+class UnsafeEntryError(ArchiveError):
+    """Entrada com caminho inseguro (zip-slip, absoluto ou fora do destino)."""
+
+
+_WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
+
+
+def unsafe_entry_reason(name: str) -> str | None:
+    """Retorna o motivo pelo qual ``name`` é inseguro, ou ``None`` se for seguro.
+
+    A validação é feita sobre o nome interno do arquivo compactado, antes de
+    qualquer extração. Trata ``/`` e ``\\`` como separadores, porque arquivos
+    criados no Windows usam barra invertida.
+    """
+    if not name:
+        return "nome vazio"
+    if "\x00" in name:
+        return "nome contém byte nulo"
+
+    normalized = name.replace("\\", "/")
+    if normalized.startswith("//"):
+        return "caminho UNC absoluto"
+    if normalized.startswith("/"):
+        return "caminho absoluto"
+    if _WINDOWS_DRIVE_RE.match(normalized):
+        return "caminho absoluto de unidade"
+
+    parts = [part for part in normalized.split("/") if part not in ("", ".")]
+    if any(part == ".." for part in parts):
+        return "referência ao diretório pai ('..')"
+    return None
+
+
+def is_safe_entry_name(name: str) -> bool:
+    """``True`` quando o nome interno pode ser extraído com segurança."""
+    return unsafe_entry_reason(name) is None
+
+
+def validate_entry_names(names: Iterable[str]) -> None:
+    """Levanta :class:`UnsafeEntryError` no primeiro nome inseguro encontrado."""
+    for name in names:
+        reason = unsafe_entry_reason(name)
+        if reason is not None:
+            raise UnsafeEntryError(f"Entrada recusada ({reason}): {name!r}")
 
 
 @dataclass(frozen=True)
@@ -90,7 +136,7 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
         cmd = [tools.unrar, "lt", "-c-"]
         cmd.append(f"-p{password}" if password else "-p-")
         cmd += ["--", str(path)]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if proc.returncode == 0:
             entries = _parse_lt(proc.stdout)
             if entries or not tools.sevenzip:
@@ -112,18 +158,33 @@ def extract(
     members: Sequence[str] | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
+    validate: bool = True,
 ) -> None:
-    """Extrai ``archive`` para ``destination``, criando a pasta se preciso."""
+    """Extrai ``archive`` para ``destination``, criando a pasta se preciso.
+
+    Antes de executar os binários externos, os nomes internos são validados
+    (anti zip-slip): entradas com caminho absoluto, ``..`` ou UNC são recusadas
+    com :class:`UnsafeEntryError`. Use ``validate=False`` apenas em contextos
+    controlados (por exemplo, listar um arquivo já auditado).
+    """
     src = Path(archive).expanduser()
     dest = Path(destination).expanduser()
     if not src.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {src}")
+
+    if validate:
+        if members:
+            validate_entry_names(members)
+        else:
+            validate_entry_names(entry.name for entry in list_entries(src, password))
+
     dest.mkdir(parents=True, exist_ok=True)
 
     tools = detect_tools()
-    use_unrar = tools.unrar and (is_rar(src) or not tools.sevenzip)
-    if use_unrar:
-        cmd = [tools.unrar, "x", "-o+", "-y"]
+    unrar = tools.unrar
+    use_unrar = unrar is not None and (is_rar(src) or not tools.sevenzip)
+    if use_unrar and unrar is not None:
+        cmd = [unrar, "x", "-o+", "-y"]
         cmd.append(f"-p{password}" if password else "-p-")
         cmd.append(str(src))
         if members:
@@ -271,7 +332,7 @@ def _parse_lt(output: str) -> list[Entry]:
     entries: list[Entry] = []
     current: dict[str, str] = {}
 
-    for line in output.splitlines() + [""]:
+    for line in [*output.splitlines(), ""]:
         if not line.strip():
             name = current.get("Name")
             if name:
@@ -329,13 +390,13 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
     cmd = [binary, "l", "-ba", "-slt"]
     cmd.append(f"-p{password}" if password else "-p-")
     cmd.append(str(path))
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if proc.returncode != 0:
         raise ArchiveError(_last_error(proc) or "Não foi possível abrir o arquivo.")
 
     entries: list[Entry] = []
     current: dict[str, str] = {}
-    for line in proc.stdout.splitlines() + [""]:
+    for line in [*proc.stdout.splitlines(), ""]:
         if not line.strip():
             item_path = current.get("Path")
             if item_path and item_path != str(path):
@@ -372,3 +433,201 @@ def format_size(size: int) -> str:
             return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
         value /= 1024
     return f"{size} B"
+
+
+# =============================================================================
+# Fase 5 — Manutenção de arquivos (apenas RAR via binário `rar`)
+# =============================================================================
+
+
+def repair_archive(
+    archive: str | os.PathLike[str],
+    *,
+    recovery_volumes: list[str] | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Repara um arquivo RAR danificado usando `rar r`.
+
+    Se `recovery_volumes` for informado (lista de arquivos .rev), eles serão
+    usados na recuperação.
+    """
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado (necessário para reparar).")
+
+    cmd = [tools.rar, "r", "-o+", "-y"]
+    if recovery_volumes:
+        for rev in recovery_volumes:
+            cmd.append(str(Path(rev).expanduser()))
+    cmd += ["--", str(src)]
+
+    _run(cmd, on_progress=on_progress, cancel=cancel)
+
+
+def get_comment(archive: str | os.PathLike[str]) -> str:
+    """Lê o comentário do arquivo RAR usando `rar c` (ou `rar v` para ver)."""
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+
+    # Use `rar v` to show archive info including comment
+    cmd = [tools.rar, "v", str(src)]
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if proc.returncode != 0:
+        raise ArchiveError(_last_error(proc) or "Não foi possível ler comentário.")
+
+    # Parse comment from output (typically after "Comment:" or in a specific block)
+    lines = proc.stdout.splitlines()
+    in_comment = False
+    comment_lines = []
+    for line in lines:
+        if line.strip().lower().startswith("comment"):
+            in_comment = True
+            # Extract comment after "Comment:" or "Comment ="
+            if ":" in line:
+                _, _, value = line.partition(":")
+                comment_lines.append(value.strip())
+            elif "=" in line:
+                _, _, value = line.partition("=")
+                comment_lines.append(value.strip())
+            continue
+        if in_comment and line.strip() and not line.startswith(" "):
+            break
+        if in_comment:
+            comment_lines.append(line)
+
+    return "\n".join(comment_lines).strip()
+
+
+def set_comment(
+    archive: str | os.PathLike[str],
+    comment: str,
+    *,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Define o comentário do arquivo RAR usando `rar c -z<comment>`."""
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+
+    # rar c -z<comment> archive
+    # Need to write comment to a temp file for -z@ to read from file
+    import tempfile
+
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf:
+        tf.write(comment)
+        temp_path = tf.name
+
+    try:
+        cmd = [tools.rar, "c", f"-z@{temp_path}", "--", str(src)]
+        _run(cmd, on_progress=on_progress, cancel=cancel)
+    finally:
+        try:
+            Path(temp_path).unlink()
+        except OSError:
+            pass
+
+
+def add_to_archive(
+    archive: str | os.PathLike[str],
+    sources: Iterable[str | os.PathLike[str]],
+    *,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Adiciona arquivos/pastas a um RAR existente usando `rar a`."""
+    target = Path(archive).expanduser().resolve()
+    if not target.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {target}")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+
+    items = [Path(s).expanduser().resolve() for s in sources]
+    if not items:
+        raise ArchiveError("Nenhum item informado para adicionar.")
+
+    for item in items:
+        if not item.exists():
+            raise ArchiveError(f"Item não encontrado: {item}")
+
+        cmd = [tools.rar, "a", "-m3"]
+        if password:
+            cmd.append(f"-p{password}")
+        if item.is_dir():
+            cmd.append("-r")
+        cmd += ["--", str(target), item.name]
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+
+
+def remove_from_archive(
+    archive: str | os.PathLike[str],
+    members: Sequence[str],
+    *,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Remove itens de um RAR existente usando `rar d`."""
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+
+    if not members:
+        raise ArchiveError("Nenhum item especificado para remover.")
+
+    cmd = [tools.rar, "d", "--", str(src), *members]
+    _run(cmd, on_progress=on_progress, cancel=cancel)
+
+
+def create_sfx(
+    archive: str | os.PathLike[str],
+    sources: Iterable[str | os.PathLike[str]],
+    *,
+    sfx_module: str = "default.sfx",
+    level: int = 3,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Cria um arquivo auto-extraível (SFX) usando `rar a -sfx[module]`."""
+    target = Path(archive).expanduser().resolve()
+    items = [Path(s).expanduser().resolve() for s in sources]
+    if not items:
+        raise ArchiveError("Nenhum item informado para compactar.")
+
+    tools = detect_tools()
+    if not tools.rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+
+    switches = ["a", f"-m{level}", f"-sfx{sfx_module}"]
+    if password:
+        switches.append(f"-p{password}")
+
+    for item in items:
+        if not item.exists():
+            raise ArchiveError(f"Item não encontrado: {item}")
+        cmd = [tools.rar, *switches]
+        if item.is_dir():
+            cmd.append("-r")
+        cmd += ["--", str(target), item.name]
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))

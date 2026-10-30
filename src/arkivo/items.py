@@ -28,7 +28,7 @@ class EntryItem(GObject.Object):
     icon_name = GObject.Property(type=str, default="text-x-generic-symbolic")
 
     @classmethod
-    def from_entry(cls, entry: Entry) -> "EntryItem":
+    def from_entry(cls, entry: Entry) -> EntryItem:
         item = cls()
         item.name = entry.name
         item.size = entry.size

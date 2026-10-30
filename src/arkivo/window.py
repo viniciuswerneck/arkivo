@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -12,12 +13,17 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Pango", "1.0")
 gi.require_version("Adw", "1")
+gi.require_version("Notify", "0.7")
 
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Notify, Pango  # noqa: E402
 
-from . import __version__, backend, items, prefs, task_queue  # noqa: E402
-from .prefs import DEFAULTS  # noqa: E402
+from . import __version__, backend, items, prefs  # noqa: E402
+from .comment_dialog import CommentDialog  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
+from .i18n import _  # noqa: E402
+from .prefs import DEFAULTS  # noqa: E402
+from .repair_dialog import RepairArchiveDialog  # noqa: E402
+from .sfx_dialog import CreateSFXDialog  # noqa: E402
 from .task_queue import Task, TaskQueue  # noqa: E402
 
 ARCHIVE_PATTERNS = (
@@ -39,24 +45,22 @@ CSS = b"""
 .statusbar { padding: 4px 10px; }
 .address-entry { min-height: 30px; }
 .data-table row { padding-top: 1px; padding-bottom: 1px; }
+.task-pending { background-color: alpha(@theme_bg_color, 0.5); }
+.task-running { background-color: alpha(@accent_bg_color, 0.1); }
+.task-done { background-color: alpha(@success_color, 0.1); }
+.task-error { background-color: alpha(@error_color, 0.1); }
+.task-cancelled { background-color: alpha(@theme_bg_color, 0.3); }
 """
 
 # Ações que só existem a partir de fases futuras ficam registradas e desabilitadas,
 # para que menus e toolbar mostrem o item (cinza) em vez de sumir.
 FUTURE_ACTIONS = {
-    "new": "Novo arquivo (Fase 2)",
-    "add": "Adicionar ao arquivo (Fase 2)",
-    "test": "Testar integridade (Fase 5)",
-    "view": "Ver item (Fase 3)",
-    "delete": "Excluir do arquivo (Fase 5)",
-    "find": "Localizar (Fase 3)",
-    "wizard": "Assistente",
-    "info": "Informações do arquivo",
-    "repair": "Reparar arquivo",
-    "sfx": "Gerar SFX",
-    "compare": "Comparar arquivos",
-    "favorites": "Favoritos",
-    "prefs": "Preferências",
+    "new": _("Novo arquivo (Fase 2)"),
+    "add": _("Adicionar ao arquivo (Fase 2)"),
+    "wizard": _("Assistente"),
+    "compare": _("Comparar arquivos"),
+    "favorites": _("Favoritos"),
+    "prefs": _("Preferências"),
 }
 
 
@@ -65,7 +69,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.set_default_icon_name("arkivo")
+        self.set_default_icon_name("io.github.arkivo")
         self._prefs = prefs.load()
         self._large_icons = self._prefs.get("large_icons", True)
         self.set_default_size(
@@ -76,9 +80,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._entries: list[backend.Entry] = []
         self._archive_root: list[backend.Entry] = []  # all entries from archive
         self._current_archive_path: str = ""  # current folder within archive
-        self._cancel: threading.Event | None = None
         self._busy = False
         self._tools = backend.detect_tools()
+
+        # Initialize notifications
+        Notify.init("Arkivo")
 
         # Task queue
         self._task_queue = TaskQueue()
@@ -99,6 +105,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("add", self._new_archive)
         self._add_action("extract", self._choose_destination)
         self._add_action("extract-here", self._extract_here)
+        self._add_action("test", self._test_archive)
+        self._add_action("repair", self._repair_archive)
+        self._add_action("comment", self._show_comment)
+        self._add_action("delete", self._delete_selected)
+        self._add_action("sfx", self._create_sfx)
         self._add_action("close", self._close_archive)
         self._add_action("quit", lambda: self.get_application().quit())
         self._add_action("select-all", self._select_all)
@@ -140,6 +151,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "win.select-all": ["<Control>a"],
             "win.refresh": ["F5"],
             "win.shortcuts": ["F1"],
+            "win.repair": ["<Alt>r"],
+            "win.comment": ["<Alt>c"],
+            "win.sfx": ["<Alt>s"],
         }
         for action, values in accels.items():
             app.set_accels_for_action(action, values)
@@ -203,47 +217,48 @@ class ArkivoWindow(Adw.ApplicationWindow):
         menu = Gio.Menu()
 
         file_menu = Gio.Menu()
-        file_menu.append("Abrir…", "win.open")
-        file_menu.append("Novo arquivo…", "win.new")
-        file_menu.append("Fechar arquivo", "win.close")
-        file_menu.append("Sair", "win.quit")
-        menu.append_submenu("Arquivo", file_menu)
+        file_menu.append(_("Abrir…"), "win.open")
+        file_menu.append(_("Novo arquivo…"), "win.new")
+        file_menu.append(_("Fechar arquivo"), "win.close")
+        file_menu.append(_("Sair"), "win.quit")
+        menu.append_submenu(_("Arquivo"), file_menu)
 
         commands = Gio.Menu()
-        commands.append("Adicionar…", "win.add")
-        commands.append("Extrair para…", "win.extract")
-        commands.append("Testar", "win.test")
-        commands.append("Ver", "win.view")
-        commands.append("Excluir", "win.delete")
-        commands.append("Localizar…", "win.find")
-        commands.append("Assistente", "win.wizard")
-        menu.append_submenu("Comandos", commands)
+        commands.append(_("Adicionar…"), "win.add")
+        commands.append(_("Extrair para…"), "win.extract")
+        commands.append(_("Testar"), "win.test")
+        commands.append(_("Reparar"), "win.repair")
+        commands.append(_("Ver"), "win.view")
+        commands.append(_("Excluir"), "win.delete")
+        commands.append(_("Localizar…"), "win.find")
+        commands.append(_("Assistente"), "win.wizard")
+        menu.append_submenu(_("Comandos"), commands)
 
         tools = Gio.Menu()
-        tools.append("Informações", "win.info")
-        tools.append("Reparar", "win.repair")
-        tools.append("Gerar SFX", "win.sfx")
-        tools.append("Comparar arquivos", "win.compare")
-        menu.append_submenu("Ferramentas", tools)
+        tools.append(_("Comentário…"), "win.comment")
+        tools.append(_("Gerar SFX…"), "win.sfx")
+        tools.append(_("Informações"), "win.info")
+        tools.append(_("Comparar arquivos"), "win.compare")
+        menu.append_submenu(_("Ferramentas"), tools)
 
         favorites = Gio.Menu()
-        favorites.append("Adicionar aos favoritos", "win.favorites")
-        menu.append_submenu("Favoritos", favorites)
+        favorites.append(_("Adicionar aos favoritos"), "win.favorites")
+        menu.append_submenu(_("Favoritos"), favorites)
 
         options = Gio.Menu()
-        options.append("Ícones grandes", "win.toggle-icons")
-        options.append("Coluna: Tamanho", "win.show-column::Tamanho")
-        options.append("Coluna: Compactado", "win.show-column::Compactado")
-        options.append("Coluna: Modificado", "win.show-column::Modificado")
-        options.append("Coluna: CRC32", "win.show-column::CRC32")
-        options.append("Coluna: Método", "win.show-column::Método")
-        options.append("Preferências", "win.prefs")
-        menu.append_submenu("Opções", options)
+        options.append(_("Ícones grandes"), "win.toggle-icons")
+        options.append(_("Coluna: Tamanho"), "win.show-column::Tamanho")
+        options.append(_("Coluna: Compactado"), "win.show-column::Compactado")
+        options.append(_("Coluna: Modificado"), "win.show-column::Modificado")
+        options.append(_("Coluna: CRC32"), "win.show-column::CRC32")
+        options.append(_("Coluna: Método"), "win.show-column::Método")
+        options.append(_("Preferências"), "win.prefs")
+        menu.append_submenu(_("Opções"), options)
 
         help_menu = Gio.Menu()
-        help_menu.append("Atalhos de teclado", "win.shortcuts")
-        help_menu.append("Sobre o Arkivo", "win.about")
-        menu.append_submenu("Ajuda", help_menu)
+        help_menu.append(_("Atalhos de teclado"), "win.shortcuts")
+        help_menu.append(_("Sobre o Arkivo"), "win.about")
+        menu.append_submenu(_("Ajuda"), help_menu)
 
         bar = Gtk.PopoverMenuBar.new_from_model(menu)
         bar.add_css_class("menubar")
@@ -255,21 +270,31 @@ class ArkivoWindow(Adw.ApplicationWindow):
         bar.add_css_class("toolbar-bar")
 
         buttons = (
-            ("list-add-symbolic", "Adicionar", "win.add", "Adicionar ao arquivo (Alt+A)"),
-            ("folder-download-symbolic", "Extrair para", "win.extract", "Extrair para… (Alt+E)"),
-            ("checkbox-checked-symbolic", "Testar", "win.test", "Testar integridade (Alt+T)"),
-            ("document-open-symbolic", "Ver", "win.view", "Ver item (Alt+V)"),
-            ("user-trash-symbolic", "Excluir", "win.delete", "Excluir do arquivo (Del)"),
-            ("edit-find-symbolic", "Localizar", "win.find", "Localizar (Ctrl+F)"),
-            ("starred-symbolic", "Assistente", "win.wizard", "Assistente (Alt+W)"),
+            ("list-add-symbolic", _("Adicionar"), "win.add", _("Adicionar ao arquivo (Alt+A)")),
+            (
+                "folder-download-symbolic",
+                _("Extrair para"),
+                "win.extract",
+                _("Extrair para… (Alt+E)"),
+            ),
+            ("checkbox-checked-symbolic", _("Testar"), "win.test", _("Testar integridade (Alt+T)")),
+            (
+                "system-software-update-symbolic",
+                _("Reparar"),
+                "win.repair",
+                _("Reparar arquivo (Alt+R)"),
+            ),
+            ("document-open-symbolic", _("Ver"), "win.view", _("Ver item (Alt+V)")),
+            ("user-trash-symbolic", _("Excluir"), "win.delete", _("Excluir do arquivo (Del)")),
+            ("edit-find-symbolic", _("Localizar"), "win.find", _("Localizar (Ctrl+F)")),
+            ("starred-symbolic", _("Assistente"), "win.wizard", _("Assistente (Alt+W)")),
+            ("application-x-executable-symbolic", _("SFX"), "win.sfx", _("Criar SFX (Alt+S)")),
         )
         self._toolbar_buttons = []
         for index, (icon, label, action, tooltip) in enumerate(buttons):
-            if index in (1, 6):
+            if index in (1, 3, 7):
                 bar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-            self._toolbar_buttons.append(
-                self._tool_button(icon, label, action, tooltip)
-            )
+            self._toolbar_buttons.append(self._tool_button(icon, label, action, tooltip))
             bar.append(self._toolbar_buttons[-1])
         self._apply_toolbar_icon_size()
         return bar
@@ -289,7 +314,16 @@ class ArkivoWindow(Adw.ApplicationWindow):
         button.set_tooltip_text(tooltip)
         button.add_css_class("flat")
         button.add_css_class("toolbar-button")
+        self._set_accessible(button, label, tooltip)
         return button
+
+    def _set_accessible(
+        self, widget: Gtk.Widget, label: str, description: str | None = None
+    ) -> None:
+        """Define nome e descrição acessíveis (leitores de tela)."""
+        widget.update_property([Gtk.AccessibleProperty.LABEL], [label])
+        if description:
+            widget.update_property([Gtk.AccessibleProperty.DESCRIPTION], [description])
 
     def _apply_toolbar_icon_size(self) -> None:
         size = 28 if self._large_icons else 18
@@ -315,32 +349,45 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._address.set_editable(False)
         self._address.set_can_focus(False)
         self._address.set_hexpand(True)
-        self._address.set_text("Nenhum arquivo aberto")
+        self._address.set_text(_("Nenhum arquivo aberto"))
         self._address.add_css_class("address-entry")
-        self._address.set_tooltip_text("Caminho do arquivo aberto")
+        self._address.set_tooltip_text(_("Caminho do arquivo aberto"))
+        self._set_accessible(self._address, _("Caminho do arquivo aberto"))
         box.append(self._address)
 
         # Search entry
         self._search_entry = Gtk.SearchEntry()
-        self._search_entry.set_placeholder_text("Buscar (Ctrl+F)")
+        self._search_entry.set_placeholder_text(_("Buscar (Ctrl+F)"))
         self._search_entry.set_hexpand(False)
         self._search_entry.set_max_width_chars(30)
+        self._search_entry.set_focusable(True)
         self._search_entry.connect("search-changed", self._on_search_changed)
         self._search_entry.set_visible(False)  # hidden by default
+        self._set_accessible(
+            self._search_entry,
+            _("Buscar no arquivo compactado"),
+            _("Filtra os itens pelo nome. Esc limpa e fecha a busca."),
+        )
         box.append(self._search_entry)
 
         refresh = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
         refresh.set_action_name("win.refresh")
-        refresh.set_tooltip_text("Atualizar (F5)")
+        refresh.set_tooltip_text(_("Atualizar (F5)"))
         refresh.add_css_class("flat")
+        self._set_accessible(refresh, _("Atualizar"), _("Recarrega o arquivo aberto (F5)"))
         box.append(refresh)
 
         # Up button for archive navigation
         self._up_button = Gtk.Button.new_from_icon_name("go-up-symbolic")
-        self._up_button.set_tooltip_text("Subir um nível (Backspace)")
+        self._up_button.set_tooltip_text(_("Subir um nível (Backspace)"))
         self._up_button.add_css_class("flat")
         self._up_button.set_visible(False)
         self._up_button.connect("clicked", lambda *_: self._go_up_directory())
+        self._set_accessible(
+            self._up_button,
+            _("Subir um nível"),
+            _("Volta para a pasta anterior dentro do arquivo (Backspace)"),
+        )
         box.append(self._up_button)
 
         return box
@@ -354,32 +401,58 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._view.set_show_column_separators(True)
         self._view.set_hexpand(True)
         self._view.set_vexpand(True)
+        self._view.set_focusable(True)
+        self._view.set_can_focus(True)
+        self._set_accessible(
+            self._view,
+            _("Conteúdo do arquivo compactado"),
+            _(
+                "Use as setas para navegar, Enter para abrir, Backspace para subir "
+                "de pasta e Ctrl+A para selecionar tudo."
+            ),
+        )
+        self._column_keys: dict[Gtk.ColumnViewColumn, str] = {}
 
         self._name_column = self._add_column(
-            "Nome", self._name_factory(), items.compare_names, expand=True
+            _("Nome"), self._name_factory(), items.compare_names, expand=True, key="Nome"
         )
         self._add_column(
-            "Tamanho",
+            _("Tamanho"),
             self._text_factory("size_text", numeric=True),
             items.compare_sizes,
             width=100,
+            key="Tamanho",
         )
         self._add_column(
-            "Compactado",
+            _("Compactado"),
             self._text_factory("packed_text", numeric=True),
             items.compare_packed,
             width=100,
+            key="Compactado",
         )
-        self._add_column("Modificado", self._text_factory("mtime"), items.compare_mtime, width=140)
-        self._add_column("CRC32", self._text_factory("crc"), items.compare_crc, width=95)
         self._add_column(
-            "Método", self._text_factory("method"), items.compare_method, width=90, visible=False
+            _("Modificado"),
+            self._text_factory("mtime"),
+            items.compare_mtime,
+            width=140,
+            key="Modificado",
+        )
+        self._add_column(
+            _("CRC32"), self._text_factory("crc"), items.compare_crc, width=95, key="CRC32"
+        )
+        self._add_column(
+            _("Método"),
+            self._text_factory("method"),
+            items.compare_method,
+            width=90,
+            visible=False,
+            key="Método",
         )
 
         # A ColumnView não ordena o modelo sozinha: é preciso um SortListModel
         # usando o sorter da própria view (que agrega os sorters das colunas).
         self._sorted = Gtk.SortListModel(model=self._store, sorter=self._view.get_sorter())
-        
+
         # Filter model for search and folder navigation
         self._filter = Gtk.FilterListModel(model=self._sorted, filter=None)
         self._selection = Gtk.MultiSelection(model=self._filter)
@@ -405,10 +478,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
         self._empty = Adw.StatusPage()
         self._empty.set_icon_name("package-x-generic-symbolic")
-        self._empty.set_title("Nenhum arquivo aberto")
+        self._empty.set_title(_("Nenhum arquivo aberto"))
         self._empty.set_description(
-            "Arraste um arquivo compactado para esta janela ou use Arquivo → Abrir…"
+            _("Arraste um arquivo compactado para esta janela ou use Arquivo → Abrir…")
         )
+        self._set_accessible(self._empty, _("Nenhum arquivo aberto"))
 
         self._stack = Gtk.Stack()
         self._stack.set_vexpand(True)
@@ -426,6 +500,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         width: int | None = None,
         expand: bool = False,
         visible: bool = True,
+        key: str | None = None,
     ) -> Gtk.ColumnViewColumn:
         column = Gtk.ColumnViewColumn.new(title, factory)
         column.set_resizable(True)
@@ -434,6 +509,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
             column.set_fixed_width(width)
         column.set_sorter(Gtk.CustomSorter.new(lambda a, b, _data: compare(a, b)))
         self._view.append_column(column)
+        # A chave estável (não traduzida) é usada em preferências e ações.
+        self._column_keys[column] = key or title
+        if not visible:
+            column.set_visible(False)
         return column
 
     def _name_factory(self) -> Gtk.ListItemFactory:
@@ -486,19 +565,22 @@ class ArkivoWindow(Adw.ApplicationWindow):
         visible_map = self._prefs.get("visible_columns", DEFAULTS["visible_columns"])
         for i in range(self._view.get_columns().get_n_items()):
             column = self._view.get_columns().get_item(i)
-            column.set_visible(visible_map.get(column.get_title(), True))
+            key = self._column_keys.get(column, column.get_title())
+            column.set_visible(visible_map.get(key, True))
 
     def _install_context_menu(self) -> None:
         menu = Gio.Menu()
-        menu.append("Extrair para…", "win.extract")
-        menu.append("Extrair aqui", "win.extract-here")
-        menu.append("Ver", "win.view")
-        menu.append("Abrir com…", "win.view")
-        menu.append("Testar", "win.test")
-        menu.append("Excluir", "win.delete")
-        menu.append("Propriedades", "win.info")
-        menu.append("Selecionar tudo", "win.select-all")
-        menu.append("Atualizar", "win.refresh")
+        menu.append(_("Extrair para…"), "win.extract")
+        menu.append(_("Extrair aqui"), "win.extract-here")
+        menu.append(_("Ver"), "win.view")
+        menu.append(_("Abrir com…"), "win.view")
+        menu.append(_("Testar"), "win.test")
+        menu.append(_("Reparar"), "win.repair")
+        menu.append(_("Excluir"), "win.delete")
+        menu.append(_("Comentário…"), "win.comment")
+        menu.append(_("Propriedades"), "win.info")
+        menu.append(_("Selecionar tudo"), "win.select-all")
+        menu.append(_("Atualizar"), "win.refresh")
 
         self._context = Gtk.PopoverMenu.new_from_model(menu)
         self._context.set_has_arrow(False)
@@ -532,7 +614,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)
         self._popup_context(vx if ok else x, vy if ok else y)
 
-    def _on_right_click(self, _gesture: Gtk.GestureClick, _n_press: int, x: float, y: float) -> None:
+    def _on_right_click(
+        self, _gesture: Gtk.GestureClick, _n_press: int, x: float, y: float
+    ) -> None:
         self._popup_context(x, y)
 
     def _popup_context(self, x: float, y: float) -> None:
@@ -546,7 +630,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         bar.add_css_class("statusbar")
 
-        self._status_items = Gtk.Label(label="Nenhum arquivo aberto")
+        self._status_items = Gtk.Label(label=_("Nenhum arquivo aberto"))
         self._status_items.set_xalign(0.0)
         bar.append(self._status_items)
 
@@ -566,6 +650,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._progress.set_size_request(150, -1)
         self._progress.set_valign(Gtk.Align.CENTER)
         self._progress.set_visible(False)
+        self._set_accessible(self._progress, _("Progresso da tarefa atual"))
         bar.append(self._progress)
         return bar
 
@@ -580,16 +665,16 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
         # Header with title and clear button
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        title = Gtk.Label(label="Fila de tarefas", xalign=0.0)
+        title = Gtk.Label(label=_("Fila de tarefas"), xalign=0.0)
         title.add_css_class("heading")
         header.append(title)
 
-        clear_btn = Gtk.Button(label="Limpar concluídas")
+        clear_btn = Gtk.Button(label=_("Limpar concluídas"))
         clear_btn.add_css_class("flat")
         clear_btn.connect("clicked", lambda *_: self._clear_finished_tasks())
         header.append(clear_btn)
 
-        cancel_all_btn = Gtk.Button(label="Cancelar todas")
+        cancel_all_btn = Gtk.Button(label=_("Cancelar todas"))
         cancel_all_btn.add_css_class("flat")
         cancel_all_btn.add_css_class("destructive-action")
         cancel_all_btn.connect("clicked", lambda *_: self._cancel_all_tasks())
@@ -603,6 +688,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._task_list.bind_model(
             self._task_store,
             lambda task: self._make_task_row(task),
+        )
+        self._set_accessible(
+            self._task_list,
+            _("Fila de tarefas"),
+            _("Tarefas de extração, criação, teste e manutenção em andamento."),
         )
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self._task_list)
@@ -622,6 +712,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         progress.set_fraction(task.progress)
         progress.set_show_text(True)
         progress.set_hexpand(True)
+        self._set_accessible(progress, _("Progresso da tarefa"))
         row.add_suffix(progress)
 
         # Bind properties
@@ -644,8 +735,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Cancel button for running/pending tasks
         if task.status in ("pending", "running"):
             cancel_btn = Gtk.Button.new_from_icon_name("process-stop-symbolic")
-            cancel_btn.set_tooltip_text("Cancelar esta tarefa")
+            cancel_btn.set_tooltip_text(_("Cancelar esta tarefa"))
             cancel_btn.add_css_class("flat")
+            self._set_accessible(cancel_btn, _("Cancelar esta tarefa"))
             cancel_btn.connect("clicked", lambda *_: self._task_queue.cancel_task(task.id))
             row.add_suffix(cancel_btn)
 
@@ -653,18 +745,43 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     # ------------------------------------------------------------ estado
     def _refresh_state(self) -> None:
-        has_archive = self._archive is not None
-        can_work = has_archive and not self._busy
+        archive = self._archive
+        has_archive = archive is not None
+        # Check if any task is running
+        tasks = self._task_queue.get_tasks()
+        has_active_task = any(t.status == "running" for t in tasks)
+        can_work = has_archive and not has_active_task
+        is_rar = archive is not None and backend.is_rar(archive)
+        has_selection = (
+            has_archive
+            and self._selection.get_selection()
+            and self._selection.get_selection().get_size() > 0
+        )
 
         enabled = {
-            "open": not self._busy,
+            "open": not has_active_task,
             "extract": can_work and self._tools.can_extract,
             "extract-here": can_work and self._tools.can_extract,
+            "test": can_work and self._tools.can_extract,
+            "repair": can_work and is_rar and self._tools.rar is not None,
+            "comment": can_work and is_rar and self._tools.rar is not None,
+            "delete": can_work and has_selection and is_rar and self._tools.rar is not None,
+            "sfx": not has_active_task and self._tools.rar is not None,
             "close": can_work,
             "refresh": can_work,
             "select-all": can_work,
         }
-        for name in (*FUTURE_ACTIONS, "quit", "about", "shortcuts"):
+        for name in (
+            *FUTURE_ACTIONS,
+            "quit",
+            "about",
+            "shortcuts",
+            "toggle-icons",
+            "show-column",
+            "find",
+            "view",
+            "add",
+        ):
             enabled.setdefault(name, name in ("quit", "about", "shortcuts"))
         for name, value in enabled.items():
             action = self.lookup_action(name)
@@ -672,29 +789,31 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 action.set_enabled(bool(value))
 
         self._stack.set_visible_child_name("list" if has_archive else "empty")
-        if has_archive:
+        if archive is not None:
             total = sum(e.size for e in self._entries if not e.is_dir)
             files = sum(1 for e in self._entries if not e.is_dir)
             packed = sum(e.packed_size or 0 for e in self._entries if not e.is_dir)
-            self._title.set_title(self._archive.name)
+            self._title.set_title(archive.name)
             self._title.set_subtitle(
-                f"{files} {'arquivo' if files == 1 else 'arquivos'} · {backend.format_size(total)}"
+                f"{files} {_('arquivo') if files == 1 else _('arquivos')} · {backend.format_size(total)}"
             )
-            self._address.set_text(str(self._archive))
+            self._address.set_text(str(archive))
             self._status_items.set_text(
-                f"{len(self._entries)} {'item' if len(self._entries) == 1 else 'itens'}, "
+                f"{len(self._entries)} {_('item') if len(self._entries) == 1 else _('itens')}, "
                 f"{backend.format_size(total)}"
             )
             if total and packed:
-                self._status_message.set_text(f"Taxa: {packed / total:.0%}")
+                self._status_message.set_text(
+                    _("Taxa: {percent:.0%}").format(percent=packed / total)
+                )
             else:
                 self._status_message.set_text("")
             self._update_selection_label()
         else:
             self._title.set_title("Arkivo")
-            self._title.set_subtitle("Nenhum arquivo aberto")
-            self._address.set_text("Nenhum arquivo aberto")
-            self._status_items.set_text("Nenhum arquivo aberto")
+            self._title.set_subtitle(_("Nenhum arquivo aberto"))
+            self._address.set_text(_("Nenhum arquivo aberto"))
+            self._status_items.set_text(_("Nenhum arquivo aberto"))
             self._status_selection.set_text("")
             self._status_message.set_text("")
 
@@ -715,7 +834,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             if item is not None and not item.is_dir:
                 total += item.size
         self._status_selection.set_text(
-            f"{count} selecionado(s), {backend.format_size(total)}"
+            _("{count} selecionado(s), {size}").format(count=count, size=backend.format_size(total))
         )
 
     def _on_selection_changed(self, *_args) -> None:
@@ -734,9 +853,24 @@ class ArkivoWindow(Adw.ApplicationWindow):
         else:
             # Auto-hide after all tasks done (with delay)
             GLib.timeout_add_seconds(5, self._maybe_hide_task_panel)
+            # Hide progress bar when no active tasks
+            self._progress.set_visible(False)
+
+        # Notify when task completes (if window not focused)
+        if task.status in ("done", "error") and not self.get_focus():
+            if task.status == "done":
+                self._notify(
+                    "Arkivo",
+                    f"{task.type.capitalize()} concluído: {task.source or task.destination}",
+                )
+            else:
+                self._notify("Arkivo", f"Erro em {task.type}: {task.error_message}")
 
     def _on_queue_finished(self) -> None:
         self._toast("Todas as tarefas concluídas")
+        # Notify if window doesn't have focus
+        if not self.get_focus():
+            self._notify("Arkivo", _("Todas as tarefas concluídas"))
         self._maybe_hide_task_panel()
 
     def _show_task_panel(self) -> None:
@@ -757,7 +891,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _cancel_all_tasks(self) -> None:
         self._task_queue.cancel_all()
-        self._toast("Todas as tarefas canceladas")
+        self._toast(_("Todas as tarefas canceladas"))
 
     def _on_task_status_change(self, task: Task, _pspec) -> None:
         """When task status changes to running, start the worker thread."""
@@ -776,30 +910,21 @@ class ArkivoWindow(Adw.ApplicationWindow):
             if task:
                 task.message = message
 
-    def _set_busy(self, busy: bool, text: str = "") -> None:
-        self._busy = busy
-        self._progress.set_visible(busy)
-        if busy:
-            self._progress.set_fraction(0.0)
-            self._progress.set_text(text)
-            self._status_message.set_text(text)
-        self._refresh_state()
-
     # --------------------------------------------------------------- abrir
     def _choose_archive(self) -> None:
         dialog = Gtk.FileDialog()
-        dialog.set_title("Abrir arquivo compactado")
+        dialog.set_title(_("Abrir arquivo compactado"))
         dialog.set_modal(True)
 
         filters = Gio.ListStore.new(Gtk.FileFilter)
         archive_filter = Gtk.FileFilter()
-        archive_filter.set_name("Arquivos compactados")
+        archive_filter.set_name(_("Arquivos compactados"))
         for pattern in ARCHIVE_PATTERNS:
             archive_filter.add_pattern(pattern)
         filters.append(archive_filter)
 
         all_filter = Gtk.FileFilter()
-        all_filter.set_name("Todos os arquivos")
+        all_filter.set_name(_("Todos os arquivos"))
         all_filter.add_pattern("*")
         filters.append(all_filter)
 
@@ -821,7 +946,50 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._busy:
             return
         dialog = CreateArchiveDialog(self)
+        dialog.connect("response", self._on_create_dialog_response)
         dialog.present()
+
+    def _on_create_dialog_response(self, dialog: CreateArchiveDialog, response: str) -> None:
+        if response != "create":
+            return
+
+        config = dialog.get_config()
+        if not config:
+            return
+
+        # Create task
+        task_id = f"create-{uuid.uuid4().hex[:8]}"
+        task = Task.new_create(task_id, str(config["dest"]), [str(s) for s in config["sources"]])
+
+        # Add to queue with custom worker
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                backend.create_archive(
+                    config["dest"],
+                    config["sources"],
+                    fmt=config["fmt"],
+                    level=config["level"],
+                    password=config["password"],
+                    on_progress=lambda fraction, message: GLib.idle_add(
+                        self._safe_update_progress, task.id, fraction, message
+                    ),
+                    cancel=cancel,
+                )
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._progress.set_visible(True)
+        self._progress.set_fraction(0.0)
+        self._progress.set_text("Criando…")
+        self._status_message.set_text(_("Criando…"))
+        self._refresh_state()
 
     def load_archive(self, path: Path) -> None:
         try:
@@ -831,17 +999,17 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         self._archive = path
+        self._entries = entries  # update entries for status bar
         self._archive_root = entries  # store all entries
         self._current_archive_path = ""  # start at root
         self._fill_list(entries)
         self._apply_archive_filter()
         self._refresh_state()
-        self._toast(f"{path.name} aberto")
+        self._toast(_("{name} aberto").format(name=path.name))
 
     def _fill_list(self, entries: list[backend.Entry]) -> None:
-        self._store.remove_all()
-        for entry in entries:
-            self._store.append(items.EntryItem.from_entry(entry))
+        new_items = [items.EntryItem.from_entry(entry) for entry in entries]
+        self._store.splice(0, self._store.get_n_items(), new_items)
         self._selection.unselect_all()
 
     def _apply_archive_filter(self) -> None:
@@ -855,28 +1023,30 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 # At root: show only top-level items (no '/' in name before any subdir)
                 if item.is_dir:
                     # For directories, show only if it's a top-level directory (no parent)
-                    return '/' not in item.name.rstrip('/')
+                    return "/" not in item.name.rstrip("/")
                 else:
                     # For files, show only if no '/' in name (top-level file)
-                    return '/' not in item.name
+                    return "/" not in item.name
             else:
                 # In subfolder: show items that start with the folder path
                 prefix = self._current_archive_path
                 if not item.name.startswith(prefix):
                     return False
                 # Show only direct children of current folder
-                rest = item.name[len(prefix):]
-                return '/' not in rest or (rest.endswith('/') and rest.count('/') == 1)
+                rest = item.name[len(prefix) :]
+                return "/" not in rest or (rest.endswith("/") and rest.count("/") == 1)
 
         # Combined filter: folder + search
-        search_text = self._search_entry.get_text().lower() if hasattr(self, '_search_entry') else ""
-        
+        search_text = (
+            self._search_entry.get_text().lower() if hasattr(self, "_search_entry") else ""
+        )
+
         def combined_filter(item: items.EntryItem) -> bool:
-            if not folder_filter(item):
-                return False
-            if search_text and search_text not in item.name.lower():
-                return False
-            return True
+            # A busca percorre o arquivo inteiro; navegação por pasta só vale
+            # quando não há texto de busca.
+            if search_text:
+                return search_text in item.name.lower()
+            return folder_filter(item)
 
         self._filter.set_filter(Gtk.CustomFilter.new(combined_filter))
         self._update_address_bar()
@@ -890,7 +1060,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 self._address.set_text(str(self._archive))
                 self._up_button.set_visible(False)
         else:
-            self._address.set_text("Nenhum arquivo aberto")
+            self._address.set_text(_("Nenhum arquivo aberto"))
             self._up_button.set_visible(False)
 
     def _on_search_changed(self, _entry) -> None:
@@ -912,6 +1082,16 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._view_file(item.name)
 
     def _on_key_pressed(self, _controller, keyval: int, _keycode: int, _state) -> bool:
+        if keyval == Gdk.KEY_Escape and self._search_entry.get_visible():
+            self._search_entry.set_text("")
+            self._search_entry.set_visible(False)
+            self._apply_archive_filter()
+            self._view.grab_focus()
+            return True
+        if keyval == Gdk.KEY_F6:
+            self._search_entry.set_visible(True)
+            self._search_entry.grab_focus()
+            return True
         if keyval == Gdk.KEY_BackSpace and self._current_archive_path:
             self._go_up_directory()
             return True
@@ -933,8 +1113,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _enter_directory(self, dir_name: str) -> None:
         """Navigate into a directory within the archive."""
         # Ensure directory name ends with /
-        if not dir_name.endswith('/'):
-            dir_name += '/'
+        if not dir_name.endswith("/"):
+            dir_name += "/"
         self._current_archive_path = dir_name
         self._apply_archive_filter()
 
@@ -943,9 +1123,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if not self._current_archive_path:
             return
         # Remove trailing slash and find parent
-        path = self._current_archive_path.rstrip('/')
-        if '/' in path:
-            self._current_archive_path = path.rsplit('/', 1)[0] + '/'
+        path = self._current_archive_path.rstrip("/")
+        if "/" in path:
+            self._current_archive_path = path.rsplit("/", 1)[0] + "/"
         else:
             self._current_archive_path = ""
         self._apply_archive_filter()
@@ -954,19 +1134,21 @@ class ArkivoWindow(Adw.ApplicationWindow):
         """Extract file to temp and open with default application."""
         if self._archive is None:
             return
-        import tempfile
         import shutil
+        import tempfile
+
         temp_dir = Path(tempfile.mkdtemp(prefix="arkivo-view-"))
         try:
             backend.extract(self._archive, temp_dir, members=[file_name])
             extracted = temp_dir / file_name
             if extracted.is_file():
                 import subprocess
+
                 subprocess.Popen(["xdg-open", str(extracted)], start_new_session=True)
             else:
-                self._toast("Não foi possível abrir o arquivo")
+                self._toast(_("Não foi possível abrir o arquivo"))
         except Exception as e:
-            self._show_error(f"Erro ao abrir: {e}")
+            self._show_error(_("Erro ao abrir: {error}").format(error=e))
         finally:
             # Clean up after a delay
             GLib.timeout_add_seconds(30, lambda: shutil.rmtree(temp_dir, ignore_errors=True))
@@ -1004,7 +1186,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         dialog = Gtk.FileDialog()
-        dialog.set_title("Escolha a pasta de destino")
+        dialog.set_title(_("Escolha a pasta de destino"))
         dialog.set_modal(True)
         dialog.select_folder(self, None, self._on_destination_chosen)
 
@@ -1012,6 +1194,143 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._archive is None or self._busy:
             return
         self._start_extract(self._archive.parent)
+
+    def _test_archive(self) -> None:
+        """Testa a integridade do arquivo aberto."""
+        if self._archive is None or self._busy:
+            return
+        archive = self._archive
+
+        # Create task
+        task_id = f"test-{uuid.uuid4().hex[:8]}"
+        task = Task.new_test(task_id, str(archive))
+
+        # Add to queue with custom worker
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                # Use unrar t or 7z t to test integrity
+                tools = backend.detect_tools()
+                if tools.unrar and (backend.is_rar(archive) or not tools.sevenzip):
+                    cmd = [tools.unrar, "t"]
+                    cmd.append("-p-")
+                    cmd += ["--", str(archive)]
+                elif tools.sevenzip:
+                    cmd = [tools.sevenzip, "t", "-y"]
+                    cmd.append("-p-")
+                    cmd.append(str(archive))
+                else:
+                    raise backend.ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
+
+                def on_progress(fraction, message):
+                    GLib.idle_add(self._safe_update_progress, task.id, fraction, message)
+
+                backend._run(cmd, on_progress=on_progress, cancel=cancel)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._progress.set_visible(True)
+        self._progress.set_fraction(0.0)
+        self._progress.set_text("Testando…")
+        self._status_message.set_text("Testando…")
+        self._refresh_state()
+
+    # ---------------------------------------------------------- Fase 5: Manutenção
+    def _repair_archive(self) -> None:
+        """Abre diálogo para reparar arquivo RAR."""
+        if self._archive is None:
+            return
+        dialog = RepairArchiveDialog(self, self._archive)
+        dialog.present()
+
+    def _show_comment(self) -> None:
+        """Abre diálogo para ver/editar comentário do arquivo RAR."""
+        if self._archive is None:
+            return
+        dialog = CommentDialog(self, self._archive)
+        dialog.present()
+
+    def _delete_selected(self) -> None:
+        """Remove itens selecionados do arquivo RAR."""
+        if self._archive is None:
+            return
+        archive = self._archive
+        members = self._selected_members()
+        if not members:
+            return
+
+        # Confirm dialog
+        dialog = Adw.MessageDialog(
+            transient_for=self,
+            heading=_("Excluir itens do arquivo"),
+            body=_("Remover {count} item(s) de {name}?").format(
+                count=len(members), name=archive.name
+            ),
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("delete", _("Excluir"))
+        dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.connect("response", lambda d, r: self._on_delete_confirmed(d, r, members))
+        dialog.present()
+
+    def _on_delete_confirmed(
+        self, dialog: Adw.MessageDialog, response: str, members: list[str]
+    ) -> None:
+        if response != "delete" or self._archive is None:
+            return
+        archive = self._archive
+
+        # Create task
+        task_id = f"delete-{uuid.uuid4().hex[:8]}"
+        task = Task()
+        task.id = task_id
+        task.type = "delete"
+        task.status = "pending"
+        task.source = str(archive)
+        task.message = _("Removendo {count} itens de {name}").format(
+            count=len(members), name=archive.name
+        )
+        task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                backend.remove_from_archive(
+                    archive,
+                    members,
+                    on_progress=lambda frac, msg: GLib.idle_add(
+                        self._safe_update_progress, task.id, frac, msg
+                    ),
+                    cancel=cancel,
+                )
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+                # Reload archive after deletion
+                GLib.idle_add(self._reload)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._progress.set_visible(True)
+        self._progress.set_fraction(0.0)
+        self._progress.set_text(_("Excluindo…"))
+        self._status_message.set_text(_("Excluindo…"))
+        self._refresh_state()
+
+    def _create_sfx(self) -> None:
+        """Abre diálogo para criar arquivo SFX."""
+        dialog = CreateSFXDialog(self)
+        dialog.present()
 
     def _on_destination_chosen(self, dialog: Gtk.FileDialog, result) -> None:
         try:
@@ -1036,7 +1355,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Add to queue with custom worker
         def worker(task: Task) -> None:
             cancel = threading.Event()
-            self._cancel = cancel
+            task.set_cancel_event(cancel)
             try:
                 backend.extract(
                     archive,
@@ -1055,7 +1374,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         task._worker = worker
         task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
         self._task_queue.add_task(task)
-        self._set_busy(True, "Extraindo…")
+        self._progress.set_visible(True)
+        self._progress.set_fraction(0.0)
+        self._progress.set_text(_("Extraindo…"))
+        self._status_message.set_text(_("Extraindo…"))
+        self._refresh_state()
 
     def _selected_members(self) -> list[str]:
         """Nomes dos itens marcados; vazio significa 'extrair tudo'."""
@@ -1070,35 +1393,22 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     members.append(item.name)
         return members
 
-    def _on_progress(self, fraction: float | None, message: str) -> bool:
-        if fraction is None:
-            self._progress.pulse()
-        else:
-            self._progress.set_fraction(fraction)
-            self._progress.set_text(f"{fraction:.0%}")
-        if message:
-            self._status_message.set_text(message)
-        return GLib.SOURCE_REMOVE
-
-    def _finish_extract(self, error: str | None, destination: str) -> bool:
-        self._cancel = None
-        self._set_busy(False)
-        self._refresh_state()
-        if error:
-            self._show_error(error)
-        else:
-            self._status_message.set_text(f"Extraído para {destination}")
-            self._toast(f"Extraído para {destination}")
-        return GLib.SOURCE_REMOVE
-
     # -------------------------------------------------------------- extras
     def _toast(self, message: str) -> None:
         self._toasts.add_toast(Adw.Toast.new(message))
 
+    def _notify(self, summary: str, body: str = "") -> None:
+        """Envia notificação do sistema (libnotify)."""
+        try:
+            notification = Notify.Notification.new(summary, body, "io.github.arkivo")
+            notification.show()
+        except Exception:
+            pass  # Silently ignore notification failures
+
     def _show_error(self, message: str) -> None:
-        dialog = Adw.MessageDialog(transient_for=self, heading="Não foi possível concluir")
+        dialog = Adw.MessageDialog(transient_for=self, heading=_("Não foi possível concluir"))
         dialog.set_body(message)
-        dialog.add_response("ok", "OK")
+        dialog.add_response("ok", _("OK"))
         dialog.set_default_response("ok")
         dialog.present()
 
@@ -1107,7 +1417,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._prefs["large_icons"] = self._large_icons
         prefs.save(self._prefs)
         self._apply_toolbar_icon_size()
-        self._toast(f"Ícones {'grandes' if self._large_icons else 'pequenos'}")
+        self._toast(
+            _("Ícones {size}").format(size=_("grandes") if self._large_icons else _("pequenos"))
+        )
 
     def _on_show_column(self, _action, parameter: GLib.Variant) -> None:
         column_name = parameter.get_string()
@@ -1115,8 +1427,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         visible_map[column_name] = not visible_map.get(column_name, True)
         prefs.save(self._prefs)
         self._apply_column_visibility()
-        state = "visível" if visible_map[column_name] else "oculta"
-        self._toast(f"Coluna {column_name} {state}")
+        state = _("visível") if visible_map[column_name] else _("oculta")
+        self._toast(_("Coluna {name} {state}").format(name=column_name, state=state))
 
     def _on_close_request(self, *_args) -> bool:
         self._prefs["window_width"] = self.get_default_size()[0]
@@ -1126,7 +1438,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _show_find(self) -> None:
         """Show search entry and focus it."""
-        if hasattr(self, '_search_entry'):
+        if hasattr(self, "_search_entry"):
             self._search_entry.set_visible(True)
             self._search_entry.grab_focus()
 
@@ -1147,32 +1459,34 @@ class ArkivoWindow(Adw.ApplicationWindow):
                         break
 
     def _show_shortcuts(self) -> None:
-        dialog = Adw.MessageDialog(transient_for=self, heading="Atalhos de teclado")
+        dialog = Adw.MessageDialog(transient_for=self, heading=_("Atalhos de teclado"))
         dialog.set_body(
-            "Ctrl+O\tAbrir arquivo\n"
-            "Ctrl+N\tNovo arquivo\n"
-            "Ctrl+W\tFechar arquivo\n"
-            "Ctrl+Q\tSair\n"
-            "Alt+E / Ctrl+E\tExtrair para…\n"
-            "Alt+A\tAdicionar ao arquivo\n"
-            "Alt+T\tTestar\n"
-            "Alt+V\tVer\n"
-            "Del\tExcluir\n"
-            "Ctrl+F\tLocalizar\n"
-            "Ctrl+A\tSelecionar tudo\n"
-            "F5\tAtualizar\n"
-            "F1\tEsta ajuda"
+            "Ctrl+O\t" + _("Abrir arquivo") + "\n"
+            "Ctrl+N\t" + _("Novo arquivo") + "\n"
+            "Ctrl+W\t" + _("Fechar arquivo") + "\n"
+            "Ctrl+Q\t" + _("Sair") + "\n"
+            "Alt+E / Ctrl+E\t" + _("Extrair para…") + "\n"
+            "Alt+A\t" + _("Adicionar ao arquivo") + "\n"
+            "Alt+T\t" + _("Testar") + "\n"
+            "Alt+V\t" + _("Ver") + "\n"
+            "Del\t" + _("Excluir") + "\n"
+            "Ctrl+F\t" + _("Localizar") + "\n"
+            "Ctrl+A\t" + _("Selecionar tudo") + "\n"
+            "F5\t" + _("Atualizar") + "\n"
+            "F1\t" + _("Esta ajuda")
         )
-        dialog.add_response("ok", "OK")
+        dialog.add_response("ok", _("OK"))
         dialog.present()
 
     def _show_about(self) -> None:
         dialog = Adw.AboutDialog(
             application_name="Arkivo",
-            application_icon="arkivo",
+            application_icon="io.github.arkivo",
             developer_name="WerneckLab",
             version=__version__,
-            comments="Frontend gráfico para rar, unrar e 7z no Linux.\nDesenvolvido por WerneckLab — https://lab.werneck.dev.br/",
+            comments=_(
+                "Frontend gráfico para rar, unrar e 7z no Linux.\nDesenvolvido por WerneckLab — https://lab.werneck.dev.br/"
+            ),
             website="https://github.com/viniciuswerneck/arkivo",
         )
         dialog.add_link("WerneckLab", "https://lab.werneck.dev.br/")
