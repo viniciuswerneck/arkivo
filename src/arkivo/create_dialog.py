@@ -92,7 +92,7 @@ class CreateArchiveDialog(Adw.MessageDialog):
             self._store,
             lambda item: self._make_source_row(item),
         )
-        self._list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self._list)
         scroller.set_vexpand(True)
@@ -177,6 +177,12 @@ class CreateArchiveDialog(Adw.MessageDialog):
         row.set_title(os.path.basename(path))
         row.set_subtitle(path)
         row.set_icon_name("folder-symbolic" if Path(path).is_dir() else "text-x-generic-symbolic")
+
+        # Checkbox for selection
+        check = Gtk.CheckButton()
+        check.set_valign(Gtk.Align.CENTER)
+        row.add_prefix(check)
+        row.set_activatable_widget(check)
         return row
 
     def _add_files(self) -> None:
@@ -224,9 +230,25 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self._validate()
 
     def _remove_selected(self, _btn) -> None:
-        if self._store.get_n_items() > 0:
+        # Remove rows with checked checkbox
+        selected_indices = []
+        for i in range(self._store.get_n_items()):
+            row = self._list.get_row_at_index(i)
+            if row is not None:
+                check = row.get_first_child()
+                if isinstance(check, Gtk.CheckButton) and check.get_active():
+                    selected_indices.append(i)
+
+        # Remove from end to avoid index shifting
+        for idx in reversed(selected_indices):
+            self._store.remove(idx)
+            self._sources.pop(idx)
+
+        if not selected_indices and self._store.get_n_items() > 0:
+            # Fallback: remove last if nothing selected
             self._store.remove(self._store.get_n_items() - 1)
             self._sources.pop()
+
         self._validate()
 
     def _validate(self) -> bool:
@@ -237,6 +259,14 @@ class CreateArchiveDialog(Adw.MessageDialog):
         confirm = self._confirm_row.get_text()
 
         ok = bool(dest and has_sources)
+        
+        # Verifica se arquivo já existe
+        if ok and Path(dest).expanduser().exists():
+            self._status.set_text("Arquivo já existe — será sobrescrito")
+            self._status.add_css_class("warning")
+        else:
+            self._status.remove_css_class("warning")
+
         if pwd or confirm:
             ok = ok and pwd == confirm
             if pwd and pwd != confirm:
@@ -244,12 +274,27 @@ class CreateArchiveDialog(Adw.MessageDialog):
                 self._status.add_css_class("error")
             else:
                 self._status.remove_css_class("error")
-                self._status.set_text("")
+                if not self._status.get_text().startswith("Arquivo já existe"):
+                    self._status.set_text("")
 
         if fmt == "RAR" and not self._tools.rar:
             ok = False
             self._status.set_text("Formato RAR requer binário 'rar' instalado")
             self._status.add_css_class("error")
+
+        # Verifica permissão de escrita no destino
+        if ok:
+            dest_path = Path(dest).expanduser()
+            try:
+                dest_path.parent.mkdir(parents=True, exist_ok=True)
+                # Testa escrita criando arquivo temporário
+                test_file = dest_path.parent / ".arkivo_write_test"
+                test_file.touch()
+                test_file.unlink()
+            except (OSError, PermissionError):
+                ok = False
+                self._status.set_text("Sem permissão para escrever no destino")
+                self._status.add_css_class("error")
 
         self.set_response_enabled("create", ok)
         return ok
