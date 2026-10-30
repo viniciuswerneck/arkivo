@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from pathlib import Path
 
 import gi
@@ -15,7 +16,7 @@ from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
 from . import backend  # noqa: E402
 
 
-class CreateArchiveDialog(Adw.Dialog):
+class CreateArchiveDialog(Adw.MessageDialog):
     """Diálogo modal para criar um novo arquivo compactado."""
 
     __gtype_name__ = "CreateArchiveDialog"
@@ -24,13 +25,15 @@ class CreateArchiveDialog(Adw.Dialog):
         super().__init__(**kwargs)
         self.set_transient_for(parent)
         self.set_modal(True)
-        self.set_can_close(True)
+        self.set_heading("Novo arquivo compactado")
+        self.set_body("Configure o arquivo a ser criado")
 
         self._parent = parent
         self._sources: list[Path] = []
         self._tools = backend.detect_tools()
 
         self._build_ui()
+        self._build_responses()
 
     def _build_ui(self) -> None:
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -41,14 +44,14 @@ class CreateArchiveDialog(Adw.Dialog):
 
         # Linha: arquivo de destino
         dest_row = Adw.EntryRow(title="Arquivo")
-        dest_row.set_text("/home/vinicius/novo_arquivo.rar")
+        dest_row.set_text(str(Path.home() / "novo_arquivo.rar"))
         dest_row.add_suffix(self._folder_button(dest_row))
         content.append(dest_row)
         self._dest_row = dest_row
 
         # Formato
         fmt_row = Adw.ComboRow(title="Formato", subtitle="Escolha o formato do arquivo")
-        fmt_model = Gio.ListStore.new(str)
+        fmt_model = Gtk.StringList()
         for name in ("RAR", "ZIP", "7z", "tar.gz", "tar.bz2", "tar.xz"):
             fmt_model.append(name)
         fmt_row.set_model(fmt_model)
@@ -67,12 +70,10 @@ class CreateArchiveDialog(Adw.Dialog):
 
         # Senha
         pwd_row = Adw.PasswordEntryRow(title="Senha (opcional)")
-        pwd_row.set_show_peek_icon(True)
         content.append(pwd_row)
         self._pwd_row = pwd_row
 
         confirm_row = Adw.PasswordEntryRow(title="Confirmar senha")
-        confirm_row.set_show_peek_icon(True)
         content.append(confirm_row)
         self._confirm_row = confirm_row
 
@@ -85,7 +86,7 @@ class CreateArchiveDialog(Adw.Dialog):
         content.append(label)
 
         # Lista de origens
-        self._store = Gio.ListStore.new(str)
+        self._store = Gtk.StringList()
         self._list = Gtk.ListBox()
         self._list.bind_model(
             self._store,
@@ -121,16 +122,15 @@ class CreateArchiveDialog(Adw.Dialog):
         self._status.add_css_class("dim-label")
         content.append(self._status)
 
-        self.set_child(content)
+        self.set_extra_child(content)
 
-        # Respostas
+    def _build_responses(self) -> None:
         self.add_response("cancel", "Cancelar")
         self.add_response("create", "Criar")
         self.set_response_enabled("create", False)
         self.set_default_response("create")
         self.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
-
-        self.connect("response", self._on_response)
+        self.set_close_response("cancel")
 
     def _folder_button(self, entry_row: Adw.EntryRow) -> Gtk.Button:
         btn = Gtk.Button.new_from_icon_name("folder-open-symbolic")
@@ -157,7 +157,7 @@ class CreateArchiveDialog(Adw.Dialog):
             self._validate()
 
     def _on_format_changed(self, row: Adw.ComboRow, _pspec) -> None:
-        fmt = row.get_selected_item().get_string()
+        fmt = row.get_selected_item()
         ext_map = {
             "RAR": ".rar",
             "ZIP": ".zip",
@@ -166,7 +166,7 @@ class CreateArchiveDialog(Adw.Dialog):
             "tar.bz2": ".tar.bz2",
             "tar.xz": ".tar.xz",
         }
-        current = Path(entry_row.get_text()) if (entry_row := self._dest_row).get_text() else Path()
+        current = Path(self._dest_row.get_text())
         new_ext = ext_map.get(fmt, ".rar")
         if current.suffix != new_ext:
             self._dest_row.set_text(current.with_suffix(new_ext).as_posix())
@@ -224,9 +224,6 @@ class CreateArchiveDialog(Adw.Dialog):
         self._validate()
 
     def _remove_selected(self, _btn) -> None:
-        # Gtk.ListBox não tem seleção nativa com bind_model simples.
-        # Usamos um workaround: iteramos e removemos itens marcados visualmente.
-        # Para simplificar, removemos o último adicionado (ou poderíamos usar checkboxes).
         if self._store.get_n_items() > 0:
             self._store.remove(self._store.get_n_items() - 1)
             self._sources.pop()
@@ -234,7 +231,7 @@ class CreateArchiveDialog(Adw.Dialog):
 
     def _validate(self) -> bool:
         dest = self._dest_row.get_text().strip()
-        fmt = self._fmt_row.get_selected_item().get_string()
+        fmt = self._fmt_row.get_selected_item()
         has_sources = len(self._sources) > 0
         pwd = self._pwd_row.get_text()
         confirm = self._confirm_row.get_text()
@@ -257,18 +254,17 @@ class CreateArchiveDialog(Adw.Dialog):
         self.set_response_enabled("create", ok)
         return ok
 
-    def _on_response(self, _dialog, response: str) -> None:
+    def do_response(self, response: str) -> None:
         if response != "create":
             return
         if not self._validate():
             return
 
         dest = Path(self._dest_row.get_text().strip()).expanduser()
-        fmt = self._fmt_row.get_selected_item().get_string()
+        fmt = self._fmt_row.get_selected_item()
         level = int(self._level_row.get_value())
         pwd = self._pwd_row.get_text() or None
 
-        # Mapeia formato para backend
         fmt_map = {
             "RAR": "rar",
             "ZIP": "zip",
@@ -283,10 +279,6 @@ class CreateArchiveDialog(Adw.Dialog):
         self._status.set_text("Criando arquivo…")
         self._status.remove_css_class("error")
 
-        cancel = GLib.MainContext.default()
-        self._cancel_event = backend.threading.Event() if hasattr(backend, 'threading') else None
-        # Usamos threading.Event do módulo padrão
-        import threading
         cancel_evt = threading.Event()
 
         def worker() -> None:
@@ -322,6 +314,5 @@ class CreateArchiveDialog(Adw.Dialog):
         else:
             self._status.set_text("Concluído")
             self._status.remove_css_class("error")
-            # Fecha o diálogo após breve delay
             GLib.timeout_add(800, lambda: self.response("create") or False)
         return GLib.SOURCE_REMOVE
