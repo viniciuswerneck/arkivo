@@ -10,11 +10,13 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 
-from gi.repository import Adw, Gio, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, Gtk, GLib  # noqa: E402
 
 from .window import ArkivoWindow  # noqa: E402
+from .splash import show_splash  # noqa: E402
 
 APP_ID = "io.github.arkivo"
+SPLASH_PATH = Path(__file__).parent.parent.parent / "splash.jpeg"
 
 
 class ArkivoApplication(Adw.Application):
@@ -32,7 +34,18 @@ class ArkivoApplication(Adw.Application):
         window = self.props.active_window
         if window is None:
             window = ArkivoWindow(application=self)
-        window.present()
+
+        # Mostra splash apenas na primeira ativação (sem arquivo)
+        if not getattr(self, "_splash_shown", False):
+            self._splash_shown = True
+            if SPLASH_PATH.exists():
+                show_splash(self, str(SPLASH_PATH), duration_ms=1800)
+                # Apresenta a janela após o splash
+                GLib.timeout_add(1900, lambda: (window.present(), False))
+            else:
+                window.present()
+        else:
+            window.present()
 
     def do_open(self, files, n_files, _hint) -> None:  # type: ignore[override]
         self.do_activate()
