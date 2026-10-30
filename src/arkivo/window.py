@@ -63,6 +63,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
+        self.set_default_icon_name("arkivo")
         self._prefs = prefs.load()
         self._large_icons = self._prefs.get("large_icons", True)
         self.set_default_size(
@@ -810,10 +811,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _show_about(self) -> None:
         dialog = Adw.AboutDialog(
             application_name="Arkivo",
-            application_icon="package-x-generic-symbolic",
+            application_icon="arkivo",
             developer_name="Projeto Arkivo",
             version=__version__,
             comments="Frontend gráfico para rar, unrar e 7z no Linux.",
-            website="https://github.com/arkivo/arkivo",
+            website="https://github.com/viniciuswerneck/arkivo",
         )
         dialog.present(self)

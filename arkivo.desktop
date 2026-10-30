@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Arkivo
+GenericName=Gerenciador de Arquivos Compactados
+Comment=Criar, abrir e extrair arquivos RAR, ZIP, 7z, tar
+Exec=arkivo %U
+TryExec=arkivo
+Icon=arkivo
+Terminal=false
+Categories=Utility;Archiving;GTK;
+MimeType=application/vnd.rar;application/zip;application/x-7z-compressed;application/x-tar;application/gzip;application/x-bzip2;application/x-xz;
+StartupNotify=true
+Keywords=rar;zip;7z;tar;compress;extract;archive;

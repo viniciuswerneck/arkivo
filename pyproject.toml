@@ -12,5 +12,8 @@ dependencies = []
 [project.scripts]
 arkivo = "arkivo.app:main"
 
+[tool.setuptools.package-data]
+"*" = ["../arkivo.desktop", "../icone.png"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
