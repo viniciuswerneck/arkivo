@@ -1,0 +1,167 @@
+# Arkivo — Lista Única de Tarefas
+
+> **Fonte da verdade do progresso.** Toda tarefa concluída deve ser marcada aqui
+> **na mesma alteração** que a implementa, junto com o `CHANGELOG.md`.
+> Última atualização: **2026-10-30** · versão atual: **v0.1.0**
+
+## Como marcar
+
+| Símbolo | Significado |
+| :--- | :--- |
+| `[ ]` | não iniciado |
+| `[~]` | em andamento (inclua `→ em andamento: <resumo>` abaixo) |
+| `[x]` | concluído **e verificado** (teste, execução ou revisão) |
+
+Regras:
+
+1. Uma tarefa só vira `[x]` quando o **critério de aceite** dela é verdadeiro.
+2. Ao concluir, atualize a tabela de progresso **e** o `CHANGELOG.md`.
+3. Se o escopo mudar, edite a tarefa — não crie tarefas duplicadas.
+4. Tarefa bloqueada recebe `⛔` + motivo.
+
+## Painel de progresso
+
+| Fase | Escopo | Tarefas | Concluídas |
+| :--- | :--- | ---: | ---: |
+| 0 | Fundação (MVP funcional) | 7 | **7** |
+| 1 | Paridade visual com WinRAR | 8 | **8** |
+| 2 | Criar arquivos pela interface | 6 | 0 |
+| 3 | Seleção e extração parcial | 5 | 0 |
+| 4 | Fila de tarefas e cancelamento | 6 | 0 |
+| 5 | Manutenção de arquivos | 5 | 0 |
+| 6 | Integração com o desktop | 6 | 0 |
+| 7 | Empacotamento e distribuição | 5 | 0 |
+| 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
+| **Total** | | **55** | **15 (27%)** |
+
+---
+
+## Fase 0 — Fundação ✅ (v0.1.0, 2026-10-30)
+
+- [x] **F0-1** Estrutura do projeto (`src/arkivo`, `tests`, `run.sh`, `pyproject.toml`)
+  - Aceite: `./run.sh` abre a janela a partir do código-fonte.
+- [x] **F0-2** Backend de listagem com detecção de assinatura RAR4/RAR5
+  - Aceite: lista `.rar` (unrar) e `.zip`/`.7z`/`.tar.*` (7z) sem confundir formatos.
+- [x] **F0-3** Extração completa com progresso e pasta de destino
+  - Aceite: conteúdo extraído byte a byte idêntico ao original.
+- [x] **F0-4** Criação de arquivos no backend (RAR via `rar`, demais via `7z`)
+  - Aceite: `create_archive()` gera RAR e ZIP válidos.
+- [x] **F0-5** Janela GTK4/libadwaita: abrir, listar, extrair, arrastar e soltar
+  - Aceite: smoke test headless abre um `.rar` e renderiza as linhas.
+- [x] **F0-6** Suíte de testes do backend (RAR, RAR com senha, ZIP, formatação)
+  - Aceite: `python3 -m unittest discover -s tests` → 4/4 OK.
+- [x] **F0-7** Documentação inicial (README, AGENTS, plano, arquitetura, design, tarefas)
+  - Aceite: documentos revisados e coerentes com o código.
+
+## Fase 1 — Paridade visual com WinRAR
+
+> Especificação completa em [`docs/DESIGN.md`](docs/DESIGN.md).
+
+- [x] **F1-1** Layout base: header bar + menubar + toolbar + barra de endereço + status
+  - Aceite: janela segue a anatomia do `DESIGN.md §2`, sem `Adw.StatusPage` ocupando a tela.
+- [x] **F1-2** Menus reais (`Gtk.PopoverMenuBar` + `Gio.Menu`): Arquivo, Comandos,
+  Ferramentas, Favoritos, Opções, Ajuda
+  - Aceite: itens do `DESIGN.md §3` presentes; ações ligadas às funções existentes.
+- [x] **F1-3** Toolbar com 7 botões grandes rotulados e tooltip com atalho
+  - Aceite: Adicionar, Extrair para, Testar, Ver, Excluir, Localizar, Assistente;
+  estados habilitado/desabilitado corretos.
+- [x] **F1-4** Lista em colunas ordenáveis (`Gtk.ColumnView`): Nome, Tamanho,
+  Compactado, Modificado, CRC32, Método
+  - Aceite: clique no cabeçalho ordena; ícones por tipo; dados vindos do backend
+  (`packed_size`, `mtime`, `crc`, `method`).
+- [x] **F1-5** Barra de status com total de itens, seleção, tamanho, taxa e progresso
+  - Aceite: números corretos ao abrir, selecionar e operar.
+- [x] **F1-6** Menu de contexto (botão direito) com as 9 ações do `DESIGN.md §7`
+  - Aceite: menu aparece sobre a lista e respeita o item sob o cursor.
+- [x] **F1-7** Atalhos fiéis ao WinRAR: `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`,
+  `Ctrl+O/N/W/Q`, `Backspace`, `Enter`
+  - Aceite: todos disparam a ação correspondente e aparecem nos menus.
+- [x] **F1-8** Opções de densidade: ícones grandes/pequenos, colunas visíveis,
+  lembrar entre sessões (JSON em `~/.config/arkivo/config.json`)
+  - Aceite: preferência persiste após fechar e reabrir.
+
+## Fase 2 — Criar arquivos pela interface
+
+- [ ] **F2-1** Botão "Adicionar/Novo arquivo" (`Ctrl+N`) abre diálogo de criação
+  - Aceite: botão e item de menu abrem o mesmo diálogo; desabilitado durante operação.
+- [ ] **F2-2** Diálogo: nome, destino, formato (RAR/ZIP/7z/tar.gz) e nível 0–5
+  - Aceite: valores chegam corretos ao backend; formato padrão `.rar`.
+- [ ] **F2-3** Seleção de origens (arquivos e pastas) com lista removível
+  - Aceite: adicionar/remover itens antes de criar.
+- [ ] **F2-4** Senha opcional com confirmação e aviso de compatibilidade por formato
+  - Aceite: arquivo criado exige a senha para abrir.
+- [ ] **F2-5** Progresso da criação na barra de status e no diálogo
+  - Aceite: barra reage, botões travam, toast final aparece.
+- [ ] **F2-6** Validações: origem vazia, destino sem permissão, sobrescrita
+  - Aceite: mensagens claras, sem traceback no terminal.
+
+## Fase 3 — Seleção e extração parcial
+
+- [ ] **F3-1** Seleção múltipla na `ColumnView` (`Gtk.MultiSelection`)
+- [ ] **F3-2** Extrair apenas os itens selecionados (`backend.extract(members=...)` já suporta)
+- [ ] **F3-3** Navegação em pastas internas: duplo clique entra, `Backspace` sobe
+- [ ] **F3-4** Busca/filtro por nome com `Ctrl+F` (`Gtk.SearchEntry` + `Gtk.FilterListModel`)
+- [ ] **F3-5** "Ver" item interno: extrair para temporário e abrir com `xdg-open`
+
+## Fase 4 — Fila de tarefas e cancelamento
+
+- [ ] **F4-1** Modelo de fila (`Gio.ListStore` de tarefas: id, tipo, estado, progresso)
+- [ ] **F4-2** Botão "Cancelar" ligado ao `threading.Event` da tarefa atual
+- [ ] **F4-3** Painel de tarefas com histórico e estado por tarefa
+- [ ] **F4-4** Execução sequencial em thread dedicada, sem bloquear a UI
+- [ ] **F4-5** Persistir histórico da sessão em `~/.local/state/arkivo/tarefas.json`
+- [ ] **F4-6** Notificação do sistema ao concluir com a janela em segundo plano
+
+## Fase 5 — Manutenção de arquivos
+
+- [ ] **F5-1** Testar integridade (`rar t` / `7z t`) com relatório de erros
+- [ ] **F5-2** Reparar arquivo RAR (`rar r`) e usar `.rev` quando disponível
+- [ ] **F5-3** Comentários de arquivo (`rar c` / `-z`)
+- [ ] **F5-4** Adicionar (`rar a`) e remover (`rar d`) itens de um RAR existente
+- [ ] **F5-5** Criar SFX com `default.sfx` (`rar a -sfx`)
+
+## Fase 6 — Integração com o desktop
+
+- [ ] **F6-1** Arquivo `.desktop` com `MimeType` para rar/zip/7z/tar
+- [ ] **F6-2** Ícone próprio (SVG) e instalação em `~/.local/share/icons`
+- [ ] **F6-3** Registrar como handler padrão de `application/vnd.rar` e `application/zip`
+- [ ] **F6-4** Abrir arquivo por linha de comando e "Abrir com" (já há `HANDLES_OPEN`)
+- [ ] **F6-5** Extensão do Nautilus: "Extrair aqui" / "Compactar…"
+- [ ] **F6-6** Tradução pt-BR/en (gettext) aplicada à interface
+
+## Fase 7 — Empacotamento e distribuição
+
+- [ ] **F7-1** `git init` + commit inicial + `.gitattributes`
+- [ ] **F7-2** Definir licença (sugestão: GPL-3.0-or-later) e arquivo `LICENSE`
+- [ ] **F7-3** Manifesto Flatpak (`io.github.arkivo.yml`) sem empacotar `rar`
+- [ ] **F7-4** AppImage ou `.deb` via script de release
+- [ ] **F7-5** CI (GitHub Actions): lint + testes + smoke em Xvfb
+
+## Fase 8 — Qualidade
+
+- [ ] **F8-1** Testes de UI headless com Xvfb (abrir, listar, extrair, criar)
+- [ ] **F8-2** Teste de 10k+ entradas e ajuste de performance da `ColumnView`
+- [ ] **F8-3** Acessibilidade: `accessible-label`, navegação por teclado, foco visível
+- [ ] **F8-4** `ruff` + `mypy` no CI e pré-commit
+- [ ] **F8-5** Nomes não-UTF-8 e caminhos com espaços/acentos
+- [ ] **F8-6** Manual do usuário (`docs/MANUAL.md`) com capturas de tela
+- [ ] **F8-7** Validar entradas (`../`, caminhos absolutos) antes de extrair — anti zip-slip
+
+---
+
+## Backlog (sem prioridade definida)
+
+- Suporte explícito a `.iso`, `.cab`, `.lzh` via 7z (já funciona, falta expor filtros)
+- Comparar dois arquivos compactados
+- Assistente de backup recorrente (agendar `rar a`)
+- Integração com Dolphin/Thunar além do Nautilus
+- Modo "benchmark" de compressão (comparar níveis e tempo)
+- Temas de ícones alternativos para a toolbar
+
+## Registro de progresso
+
+| Data | Versão | O que mudou |
+| :--- | :--- | :--- |
+| 2026-10-30 | 0.1.0 | Fase 0 concluída: backend, janela GTK, testes e documentação. |
+| 2026-10-30 | — | Requisito novo: interface semelhante ao WinRAR → Fase 1 criada com 8 tarefas; documentação e fases renumeradas. |
+| 2026-10-30 | 0.2.0 | **Fase 1 concluída**: menus, toolbar, ColumnView ordenável, barra de status, menu de contexto, atalhos WinRAR, preferências persistentes (ícones, colunas, geometria). |

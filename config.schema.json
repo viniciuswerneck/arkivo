@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "large_icons": true,
+  "visible_columns": {
+    "Nome": true,
+    "Tamanho": true,
+    "Compactado": true,
+    "Modificado": true,
+    "CRC32": true,
+    "Método": false
+  },
+  "window_width": 1000,
+  "window_height": 660
+}
