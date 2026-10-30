@@ -7,9 +7,6 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 ARKIVO_ROOT="${ARKIVO_ROOT:-__ARKIVO_ROOT__}"
-if [[ "$ARKIVO_ROOT" == "__ARKIVO_ROOT__" ]]; then
-    ARKIVO_ROOT="$SCRIPT_DIR"
-fi
 
 export PYTHONPATH="${ARKIVO_ROOT}/src${PYTHONPATH:+:${PYTHONPATH}}"
 
