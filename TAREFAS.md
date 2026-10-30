@@ -25,14 +25,14 @@ Regras:
 | :--- | :--- | ---: | ---: |
 | 0 | Fundação (MVP funcional) | 7 | **7** |
 | 1 | Paridade visual com WinRAR | 8 | **8** |
-| 2 | Criar arquivos pela interface | 6 | 0 |
+| 2 | Criar arquivos pela interface | 6 | **4** |
 | 3 | Seleção e extração parcial | 5 | 0 |
 | 4 | Fila de tarefas e cancelamento | 6 | 0 |
 | 5 | Manutenção de arquivos | 5 | 0 |
 | 6 | Integração com o desktop | 6 | 0 |
 | 7 | Empacotamento e distribuição | 5 | 0 |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
-| **Total** | | **55** | **15 (27%)** |
+| **Total** | | **55** | **19 (35%)** |
 
 ---
 
@@ -82,15 +82,15 @@ Regras:
 
 ## Fase 2 — Criar arquivos pela interface
 
-- [ ] **F2-1** Botão "Adicionar/Novo arquivo" (`Ctrl+N`) abre diálogo de criação
+- [x] **F2-1** Botão "Adicionar/Novo arquivo" (`Ctrl+N`) abre diálogo de criação
   - Aceite: botão e item de menu abrem o mesmo diálogo; desabilitado durante operação.
-- [ ] **F2-2** Diálogo: nome, destino, formato (RAR/ZIP/7z/tar.gz) e nível 0–5
+- [x] **F2-2** Diálogo: nome, destino, formato (RAR/ZIP/7z/tar.gz) e nível 0–5
   - Aceite: valores chegam corretos ao backend; formato padrão `.rar`.
 - [ ] **F2-3** Seleção de origens (arquivos e pastas) com lista removível
   - Aceite: adicionar/remover itens antes de criar.
-- [ ] **F2-4** Senha opcional com confirmação e aviso de compatibilidade por formato
+- [x] **F2-4** Senha opcional com confirmação e aviso de compatibilidade por formato
   - Aceite: arquivo criado exige a senha para abrir.
-- [ ] **F2-5** Progresso da criação na barra de status e no diálogo
+- [x] **F2-5** Progresso da criação na barra de status e no diálogo
   - Aceite: barra reage, botões travam, toast final aparece.
 - [ ] **F2-6** Validações: origem vazia, destino sem permissão, sobrescrita
   - Aceite: mensagens claras, sem traceback no terminal.
@@ -165,3 +165,4 @@ Regras:
 | 2026-10-30 | 0.1.0 | Fase 0 concluída: backend, janela GTK, testes e documentação. |
 | 2026-10-30 | — | Requisito novo: interface semelhante ao WinRAR → Fase 1 criada com 8 tarefas; documentação e fases renumeradas. |
 | 2026-10-30 | 0.2.0 | **Fase 1 concluída**: menus, toolbar, ColumnView ordenável, barra de status, menu de contexto, atalhos WinRAR, preferências persistentes (ícones, colunas, geometria). |
+| 2026-10-30 | 0.3.0 | **Fase 2 (parcial)**: diálogo de criação (`Adw.MessageDialog`), formato, nível, senha, progresso, backend create_archive testado. Faltam: lista removível de origens (F2-3) e validações extras (F2-6). |
