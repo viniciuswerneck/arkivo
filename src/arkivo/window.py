@@ -334,6 +334,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         refresh.set_tooltip_text("Atualizar (F5)")
         refresh.add_css_class("flat")
         box.append(refresh)
+
+        # Up button for archive navigation
+        self._up_button = Gtk.Button.new_from_icon_name("go-up-symbolic")
+        self._up_button.set_tooltip_text("Subir um nível (Backspace)")
+        self._up_button.add_css_class("flat")
+        self._up_button.set_visible(False)
+        self._up_button.connect("clicked", lambda *_: self._go_up_directory())
+        box.append(self._up_button)
+
         return box
 
     # ------------------------------------------------------------- lista
@@ -876,10 +885,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._archive:
             if self._current_archive_path:
                 self._address.set_text(f"{self._archive.name} › {self._current_archive_path}")
+                self._up_button.set_visible(True)
             else:
                 self._address.set_text(str(self._archive))
+                self._up_button.set_visible(False)
         else:
             self._address.set_text("Nenhum arquivo aberto")
+            self._up_button.set_visible(False)
 
     def _on_search_changed(self, _entry) -> None:
         self._apply_archive_filter()
