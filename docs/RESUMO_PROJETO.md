@@ -1,7 +1,7 @@
 # Arkivo — Resumo do Projeto
 
-> **Status atual:** v0.6.0 (Fase 4 iniciada — 28/55 tarefas = 51%)
-> **Última atualização:** 2026-10-30
+> **Status atual:** v1.2.0 (Fases 0–9 concluídas — 63/63 tarefas = 100%)
+> **Última atualização:** 2026-11-13
 > **Repositório:** https://github.com/viniciuswerneck/arkivo
 
 ---
@@ -49,13 +49,35 @@
 - Busca `Ctrl+F` (`Gtk.SearchEntry` + `Gtk.FilterListModel` tempo real)
 - "Ver" arquivo (`Alt+V`): extrai para temp + `xdg-open`
 
-### 🔄 Fase 4 — Fila de Tarefas (2/6)
+### ✅ Fase 4 — Fila de Tarefas (6/6)
 - ✅ **F4-1** Modelo `Task` (GObject) + `TaskQueue` sequencial com callbacks
 - ✅ **F4-2** Botão "Cancelar" individual + "Cancelar todas" no painel
-- 🔄 **F4-3** Painel retrátil existe; falta persistir histórico JSON
+- ✅ **F4-3** Painel retrátil com histórico persistido em JSON
 - ✅ **F4-4** Execução sequencial em thread dedicada, UI não bloqueia
-- ⏳ **F4-5** Persistir histórico em `~/.local/state/arkivo/tarefas.json`
-- ⏳ **F4-6** Notificação sistema (`notify-send`/`libnotify`)
+- ✅ **F4-5** Persistir histórico em `~/.local/state/arkivo/tarefas.json`
+- ✅ **F4-6** Notificação sistema (`notify-send`/`libnotify`)
+
+### ✅ Fase 5 — Manutenção de Arquivos (5/5)
+- Testar integridade (`rar t` / `7z t`), reparar RAR (`rar r`) com volumes `.rev`
+- Comentários (`rar c` / `-z`), adicionar/remover itens em RAR, criar SFX
+
+### ✅ Fase 6 — Integração com o Desktop (6/6)
+- `.desktop`, ícone SVG, MIME types, wrapper CLI, handler padrão, extensão Nautilus
+- Internacionalização gettext pt-BR/en; diálogo de propriedades em 2 colunas
+
+### ✅ Fase 7 — Empacotamento e Distribuição (5/5)
+- `.gitattributes`, `LICENSE` (GPL-3.0), manifesto Flatpak, script `.deb`, CI GitHub Actions
+
+### ✅ Fase 8 — Qualidade (7/7)
+- Testes de UI headless (Xvfb), performance 10k+, acessibilidade, `ruff`/`mypy`
+- Nomes não-UTF-8 e caminhos com espaços/acentos, manual do usuário, anti zip-slip
+
+### ✅ Fase 9 — Melhorias pós-auditoria (8/8)
+- Documentação sincronizada; migração `Adw.MessageDialog` → `Adw.AlertDialog`
+- Remoção de depreciações de ícones/CSS; testes do diálogo de propriedades
+- Correção da integração Nautilus (`--destination`) e validação de instalação limpa
+- Extensão Nautilus coberta por 9 testes com bindings simuladas; remoção de origens corrigida
+- Revisão do empacotamento (`.deb`/Flatpak) e catálogos i18n regenerados
 
 ---
 
@@ -127,7 +149,7 @@ arkivo/
 ├── AGENTS.md              # Instruções para agentes IA
 ├── CHANGELOG.md           # Histórico de versões
 ├── CONTRIBUTING.md        # Guia de contribuição
-├── LICENSE                # (a definir — sugestão GPL-3.0)
+├── LICENSE                # GPL-3.0-or-later
 ├── README.md              # Documentação principal
 ├── SECURITY.md            # Modelo de segurança
 ├── TAREFAS.md             # Lista única de tarefas + progresso
@@ -141,6 +163,7 @@ arkivo/
 ├── docs/
 │   ├── ARQUITETURA.md     # Camadas, API, concorrência
 │   ├── DESIGN.md          # Interface estilo WinRAR
+│   ├── MANUAL.md          # Manual do usuário
 │   ├── PLANO_DE_ACAO.md   # Visão, fases, riscos, ADRs
 │   └── RESUMO_PROJETO.md  # Este arquivo
 ├── src/arkivo/
@@ -150,29 +173,40 @@ arkivo/
 │   ├── window.py
 │   ├── backend.py
 │   ├── items.py
+│   ├── i18n.py
 │   ├── prefs.py
-│   ├── create_dialog.py
 │   ├── task_queue.py
-│   └── splash.py
+│   ├── splash.py
+│   ├── create_dialog.py
+│   ├── comment_dialog.py
+│   ├── repair_dialog.py
+│   ├── sfx_dialog.py
+│   └── properties_dialog.py
 └── tests/
-    └── test_backend.py    # Testes integração (RAR, senha, ZIP)
+    ├── test_backend.py
+    ├── test_paths.py
+    ├── test_security.py
+    └── test_ui.py
 ```
 
 ---
 
 ## Próximos Passos (Roadmap)
 
-### Imediato (Fase 4 restante)
-- [ ] **F4-3** Persistir histórico sessão (`~/.local/state/arkivo/tarefas.json`)
-- [ ] **F4-6** Notificação sistema (`notify-send` / `libnotify`)
+Todas as fases planejadas foram concluídas. Trabalho futuro é organizado no
+[`TAREFAS.md`](../TAREFAS.md) — seção **Backlog** — e nas melhorias P0–P3
+registradas na auditoria de incógnitas residuais.
 
-### Curto Prazo
-- **Fase 5** Manutenção: `rar t` (testar), `rar r` (reparar), comentários, add/remove em RAR, SFX
-- **Fase 6** Integração desktop: ícone SVG, handler padrão, extensão Nautilus ("Extrair aqui"), i18n pt-BR/en
-- **Fase 7** Empacotamento: licença, Flatpak/AppImage, CI GitHub Actions (lint + testes + smoke Xvfb)
+### Curto Prazo (melhorias de qualidade)
+- ✅ Remover avisos de depreciação da Adw/GTK (migrar `Adw.MessageDialog` → `Adw.AlertDialog`; `Adw.ActionRow.set_icon_name` → `add_prefix`)
+- ✅ Cobertura de teste do diálogo de propriedades (2 colunas)
+- ✅ Validar instalação limpa (`install.sh`); falta testar a extensão Nautilus em runtime (requer `nautilus-python`) e empacotamento Flatpak em sistema limpo
 
 ### Médio Prazo
-- **Fase 8** Qualidade: testes UI (Xvfb), performance 10k+, acessibilidade, `ruff`/`mypy`, UTF-8/zip-slip, manual usuário
+- Expor filtros para `.iso`, `.cab`, `.lzh` (já funcionam via `7z`)
+- Comparador de dois arquivos compactados
+- Assistente de backup recorrente
+- Integração com Dolphin/Thunar
 
 ---
 
@@ -188,7 +222,7 @@ Veja [`CONTRIBUTING.md`](CONTRIBUTING.md) para:
 
 ## Licença
 
-**Pendente** — sugestão: **GPL-3.0-or-later** (compatível com uso dos binários `unrar`/`7z` livres, isola o `rar` trialware como dependência externa do usuário).
+**GPL-3.0-or-later** (arquivo `LICENSE` na raiz; compatível com uso dos binários `unrar`/`7z` livres e isola o `rar` trialware como dependência externa do usuário).
 
 ---
 

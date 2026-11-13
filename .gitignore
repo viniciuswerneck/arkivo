@@ -7,3 +7,7 @@ dist/
 *.egg-info/
 .pytest_cache/
 .coverage
+po/*/LC_MESSAGES/*.mo
+*.bak
+*.orig
+*.bak2

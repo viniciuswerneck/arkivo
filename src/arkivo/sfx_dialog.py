@@ -17,17 +17,18 @@ from . import backend  # noqa: E402
 from .i18n import _  # noqa: E402
 
 
-class CreateSFXDialog(Adw.MessageDialog):
+class CreateSFXDialog(Adw.AlertDialog):
     """Diálogo modal para criar um arquivo auto-extraível (SFX)."""
 
     __gtype_name__ = "CreateSFXDialog"
 
     def __init__(self, parent: Gtk.Window, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.set_transient_for(parent)
-        self.set_modal(True)
         self.set_heading(_("Criar arquivo auto-extraível (SFX)"))
         self.set_body(_("Configure o arquivo SFX a ser criado"))
+
+        # Define tamanho máximo da janela para caber em telas menores
+        self.set_size_request(600, 500)
 
         self._parent = parent
         self._sources: list[Path] = []
@@ -101,9 +102,15 @@ class CreateSFXDialog(Adw.MessageDialog):
         self._list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self._list)
-        scroller.set_vexpand(True)
+        # Removido vexpand para evitar que a scroller ultrapasse o tamanho máximo do diálogo
+        scroller.set_vexpand(False)
+        scroller.set_hexpand(False)
         scroller.set_size_request(-1, 180)
         content.append(scroller)
+
+        # Impede que o conteúdo do diálogo expanda além do tamanho limite
+        content.set_hexpand(False)
+        content.set_vexpand(False)
 
         # Botões add/remove
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -165,7 +172,10 @@ class CreateSFXDialog(Adw.MessageDialog):
         row = Adw.ActionRow()
         row.set_title(os.path.basename(path))
         row.set_subtitle(path)
-        row.set_icon_name("folder-symbolic" if Path(path).is_dir() else "text-x-generic-symbolic")
+        icon = Gtk.Image.new_from_icon_name(
+            "folder-symbolic" if Path(path).is_dir() else "text-x-generic-symbolic"
+        )
+        row.add_prefix(icon)
 
         check = Gtk.CheckButton()
         check.set_valign(Gtk.Align.CENTER)
@@ -324,5 +334,9 @@ class CreateSFXDialog(Adw.MessageDialog):
         else:
             self._status.set_text(_("SFX criado com sucesso"))
             self._status.remove_css_class("error")
-            GLib.timeout_add(800, lambda: self.response("create") or False)
+            GLib.timeout_add(800, self._close_after_success)
+        return GLib.SOURCE_REMOVE
+
+    def _close_after_success(self) -> bool:
+        self.close()
         return GLib.SOURCE_REMOVE

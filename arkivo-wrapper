@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Wrapper do Arkivo — instalado em ~/.local/bin/arkivo ou /usr/bin/arkivo.
-# Em desenvolvimento, __ARKIVO_ROOT__ é substituído pelo instalador; sem
+# Em desenvolvimento, o caminho abaixo é substituído pelo instalador; sem
 # instalação, usa a pasta do próprio script.
 
 set -euo pipefail

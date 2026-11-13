@@ -1,14 +1,3 @@
-
-
-- **Fase 8 — Qualidade (concluída 7/7):**
-  - Testes de UI headless com Xvfb (abrir, listar, extrair, criar) via `test_ui.py` — 27 testes passam em ambiente headless
-  - Teste de 10k+ entradas e performance da `ColumnView` — `test_fill_list_ten_thousand_items` confirma < 5s para 10.000 itens
-  - Acessibilidade: `accessible-label`, navegação por teclado e foco visível — testes de papel acessível e atalho Escape
-  - `ruff` + `mypy` no CI e pré-commit — lint e type checking configurados e passando
-  - Nomes não-UTF-8 e caminhos com espaços/acetos — suporte completo com testes integrados
-  - Manual do usuário (`docs/MANUAL.md`) com estrutura completa e lugar para capturas de tela
-  - Validar entradas contra traversal zip-slip — defesa contra `../` e caminhos absolutos em extração
-
 # Changelog
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
@@ -16,95 +5,102 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-- **Fase 8 — Qualidade (concluída 7/7):**
-  - Testes de UI headless com Xvfb (abrir, listar, extrair, criar) via `test_ui.py` — 27 testes passam em ambiente headless
-  - Teste de 10k+ entradas e performance da `ColumnView` — `test_fill_list_ten_thousand_items` confirma < 5s para 10.000 itens
-  - Acessibilidade: `accessible-label`, navegação por teclado e foco visível — testes de papel acessível e atalho Escape
-  - `ruff` + `mypy` no CI e pré-commit — lint e type checking configurados e passando
-  - Nomes não-UTF-8 e caminhos com espaços/acetos — suporte completo com testes integrados
-  - Manual do usuário (`docs/MANUAL.md`) com estrutura completa e lugar para capturas de tela
-  - Validar entradas contra traversal zip-slip — defesa contra `../` e caminhos absolutos em extração
-
-
+## [1.2.0] — 2026-11-13
 
 ### Adicionado
 
-- **Fase 6 — Integração com o desktop (concluída 6/6):**
-  - Arquivo `.desktop` (`data/arkivo.desktop`) com `MimeType` para RAR, ZIP, 7z, tar, gzip, bzip2, xz, lzma, compress.
-  - Ícone SVG próprio (`data/arkivo.svg`) instalado em `~/.local/share/icons/hicolor/scalable/apps/`.
-  - Wrapper script `arkivo` instalado em `~/.local/bin/` para execução via CLI e `.desktop`.
-  - Arquivo MIME package (`arkivo.xml`) registra tipos e magic bytes; `update-mime-database` atualiza cache.
-  - `xdg-mime` define Arkivo como handler padrão para `application/vnd.rar`, `application/zip`, `application/x-7z-compressed`, `application/x-tar`.
-  - Integração GTK: `Gio.ApplicationFlags.HANDLES_OPEN` já implementado; `do_open()` carrega arquivo passado por argumento.
-  - **Extensão Nautilus** (`data/arkivo-nautilus.py`) instalada em `~/.local/share/nautilus-python/extensions/`:
-    - "Compactar com Arkivo" — cria novo arquivo com itens selecionados (arquivos/pastas).
-    - "Extrair aqui com Arkivo" — extrai arquivos na pasta atual.
-    - "Extrair para… com Arkivo" — escolhe pasta de destino.
-    - "Abrir com Arkivo" — abre arquivo no Arkivo para visualizar.
-    - Funciona em arquivos, pastas e clique no fundo da janela.
-  - **Internacionalização (i18n) completa** com gettext:
-    - Infraestrutura `src/arkivo/i18n.py` com suporte a pt_BR/en.
-    - Todas as strings da UI marcadas com `_()` (menus, toolbar, diálogos, status, notificações).
-    - Arquivos `.po`/`mo` para pt_BR e en instalados em `~/.local/share/locale/`.
-    - Detecção automática de idioma via `LANG` / `locale`.
+- **Diálogo de Propriedades em 2 colunas** ao selecionar um item (nome, tamanho,
+  compactado, método, CRC32 e data de modificação).
+- **Testes de CLI** (`tests/test_cli.py`): 5 casos cobrindo `--create`,
+  `--destination`, `--extract-here`, `--extract` e abertura normal.
+- **Testes da extensão Nautilus** (`tests/test_nautilus.py`): 9 casos com
+  bindings simuladas, sem depender de `nautilus-python`.
+- **Testes de remoção de origens** (`CreateArchiveDialogSourceTest`): 4 casos
+  cobrindo checkboxes, remoção múltipla e sincronização `_sources`/`_store`.
+- **Testes do diálogo de propriedades** (`PropertiesDialogTest`): 5 casos.
+- Relatório `AUDIT_RESIDUAL_UNKNOWNS.md` com o estado das incógnitas residuais.
 
-- **Fase 5 — Manutenção de arquivos (concluída):**
-  - Teste de integridade (`rar t` / `7z t`) via fila de tarefas com relatório de progresso.
-  - Reparação de arquivos RAR (`rar r`) com suporte a volumes de recuperação `.rev`.
-  - Visualização e edição de comentários de arquivo (`rar c` / `-z` via arquivo temporário).
-  - Adição (`rar a`) e remoção (`rar d`) de itens em arquivos RAR existentes.
-  - Criação de arquivos auto-extraíveis (SFX) com `rar a -sfx[module]`.
-  - Diálogos dedicados: Reparar, Comentário, Criar SFX; confirmação para exclusão.
-  - Integração na UI: menus, toolbar (ícones: Reparar, SFX), atalhos (Alt+R, Alt+C, Alt+S), menu de contexto.
+### Corrigido
 
-- **Fase 4 — Fila de tarefas e cancelamento (concluída):**
-  - Modelo `Task` (GObject) com propriedades: id, tipo, status, progresso, mensagem, timestamp.
-  - `TaskQueue` com execução sequencial, callbacks para UI, persistência de histórico em JSON.
-  - Extração, criação e teste de integridade agora usam a fila de tarefas.
-  - Painel retrátil de tarefas (mostra/oculta automaticamente) com barra de progresso por tarefa.
-  - Cancelamento de tarefa individual e "Cancelar todas" com sinalização para thread worker.
-  - Limpeza de tarefas concluídas.
-  - Histórico de tarefas persistido em `~/.local/state/arkivo/tarefas.json` (máx. 100 entradas).
-  - Notificação do sistema (libnotify) ao concluir tarefas com janela em segundo plano.
+- **"Remover selecionado" no diálogo de criação** detectava o checkbox via
+  `get_first_child()` (que retorna o `Gtk.Box` de prefixos), removendo sempre o
+  último item. Agora usa `get_activatable_widget()`; sem marcação, nada é
+  removido.
+- **Diálogo de propriedades** usava `add_button`/`set_body` inexistentes no
+  `Adw.AlertDialog`; corrigido para `set_extra_child`,
+  `add_response`/`set_close_response`.
+- **Integração com o Nautilus:** a CLI agora parseia `--destination` e o
+  diálogo de criação é pré-preenchido com destino e origens.
+- **i18n em desenvolvimento:** os `.mo` passam a ser compilados no layout
+  `po/<lang>/LC_MESSAGES/arkivo.mo`, carregado por `i18n.py`.
+- **Instalador:** o comentário do `arkivo-wrapper` não é mais reescrito pelo
+  `sed` do `install.sh`.
 
-- **Fase 3 — Seleção e extração parcial:**
-  - Navegação em pastas (duplo clique/Enter entra, Backspace sobe).
-  - Busca `Ctrl+F` com `Gtk.SearchEntry` + `Gtk.FilterListModel`.
-  - Visualizar arquivo (`Alt+V`): extrai para temporário e abre com `xdg-open`.
-  - Seleção múltipla + extração parcial via `backend.extract(members=...)`.
+### Alterado
 
-- **Fase 2 — Criar arquivos pela interface:**
-  - Diálogo "Novo arquivo" (`Ctrl+N`) com `Adw.MessageDialog`.
-  - Formato (RAR/ZIP/7z/tar.gz/tar.bz2/tar.xz), nível 0–5, extensão automática.
-  - Lista de origens com checkboxes (Adicionar arquivo/pasta, Remover selecionado).
-  - Senha opcional com confirmação e aviso se RAR sem binário `rar`.
-  - Progresso no diálogo com barra de status.
-  - Validações: arquivo existente (aviso sobrescrita), permissão de escrita, senhas coincidentes.
+- Diálogos migrados de `Adw.MessageDialog` (depreciado) para `Adw.AlertDialog`;
+  fechamento por `close()` e apresentação com `present(parent)`.
+- Ícones de `Adw.ActionRow` via `add_prefix(Gtk.Image...)` e CSS via
+  `Gtk.CssProvider.load_from_string` — sem avisos de depreciação.
+- `scripts/update_po.py` usa a versão do `pyproject.toml` no cabeçalho do
+  `.pot` e regenera os catálogos.
+- Empacotamento (`.deb` e Flatpak) não inclui mais `.bak`, `.orig` ou
+  `__pycache__`.
+- Documentação sincronizada: `TAREFAS.md` em 63/63, `RESUMO_PROJETO.md` em
+  v1.2.0 e manual do usuário atualizado.
 
-- **Fase 1 — Paridade visual com WinRAR:**
-  - Menus clássicos (Arquivo, Comandos, Ferramentas, Favoritos, Opções, Ajuda).
-  - Toolbar com 7 botões grandes rotulados (Adicionar, Extrair para, Testar, Ver, Excluir, Localizar, Assistente).
-  - Lista em `Gtk.ColumnView` com 6 colunas ordenáveis (Nome, Tamanho, Compactado, Modificado, CRC32, Método).
-  - Barra de status com contagem de itens, tamanho total, seleção, taxa e progresso inline.
-  - Menu de contexto (botão direito) com 9 ações.
-  - Atalhos fiéis ao WinRAR: `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace`, `Enter`.
-  - Preferências persistentes (JSON em `~/.config/arkivo/config.json`): ícones grandes/pequenos, colunas visíveis, geometria da janela.
+### Qualidade
 
-- **Extras:**
-  - Splash screen com `splash.jpeg` (1.8s na inicialização).
-  - Ícone personalizado instalado no tema hicolor (16–512px).
-  - `.desktop` + associações MIME (RAR, ZIP, 7z, tar, gzip, bzip2, xz).
-  - Créditos **WerneckLab** no AboutDialog e README.
-  - Script `install.sh` para instalação local.
+- Instalação limpa validada em `HOME` temporário (`install.sh --no-prompt`).
+- `.deb` construído e inspecionado; AppStream, `.desktop`, Flatpak (estático) e
+  catálogos `.po` validados.
+- 50 testes passando, `ruff` e `mypy` limpos.
 
-- Documentação: `AGENTS.md`, `TAREFAS.md`, `docs/PLANO_DE_ACAO.md`, `docs/ARQUITETURA.md`, `docs/DESIGN.md`, `CONTRIBUTING.md`, `SECURITY.md`.
+## [1.1.0] — 2026-10-30
 
-- **Fase 7 — Empacotamento e distribuição (concluída 5/5):**
-  - `.gitattributes` na raiz do repositório (regras de exportação para arquivos de release).
-  - `LICENSE` (GPL-3.0-or-later) já presente no repositório.
-  - Manifesto Flatpak `io.github.arkivo.yml` (sem empacotar `rar`, trialware).
-  - Script de release `.deb`: `scripts/build-deb.sh` (gera `dist/arkivo_<versão>_all.deb`).
-  - CI GitHub Actions (`.github/workflows/ci.yml`): lint (ruff + mypy), testes backend em Xvfb, smoke test da janela, build do `.deb` e upload do artefato.
+### Adicionado
+
+- **Fase 8 — Qualidade (7/7):**
+  - Testes de UI headless com Xvfb (abrir, listar, extrair, criar).
+  - Teste de 10k+ entradas e performance da `ColumnView` (< 5s).
+  - Acessibilidade: `accessible-label`, navegação por teclado e foco visível.
+  - `ruff` + `mypy` no CI e pré-commit.
+  - Nomes não-UTF-8 e caminhos com espaços/acentos.
+  - Manual do usuário (`docs/MANUAL.md`).
+  - Validação anti zip-slip (`../` e caminhos absolutos).
+
+## [1.0.0] — 2026-10-30
+
+### Adicionado
+
+- **Fase 7 — Empacotamento e distribuição (5/5):**
+  - `.gitattributes`, `LICENSE` (GPL-3.0-or-later), manifesto Flatpak
+    (`io.github.arkivo.yml`, sem empacotar `rar`).
+  - Script de release `.deb` (`scripts/build-deb.sh`).
+  - CI GitHub Actions: lint, testes em Xvfb, smoke test e build do `.deb`.
+- **Fase 6 — Integração com o desktop (6/6):**
+  - `.desktop`, ícone SVG, MIME types, wrapper CLI e handler padrão.
+  - Extensão Nautilus ("Compactar", "Extrair aqui", "Extrair para…", "Abrir").
+  - Internacionalização gettext pt_BR/en.
+- **Fase 5 — Manutenção de arquivos (5/5):**
+  - Teste de integridade, reparação com `.rev`, comentários, add/remove em RAR
+    e criação de SFX.
+- **Fase 4 — Fila de tarefas e cancelamento (6/6):**
+  - Modelo `Task`, `TaskQueue` sequencial, painel retrátil, histórico JSON e
+    notificações via libnotify.
+- **Fase 3 — Seleção e extração parcial (5/5):**
+  - Navegação em pastas, busca `Ctrl+F`, visualização (`Alt+V`), seleção
+    múltipla e extração parcial.
+- **Fase 2 — Criar arquivos pela interface (6/6):**
+  - Diálogo "Novo arquivo", formatos RAR/ZIP/7z/tar, níveis 0–5, senha,
+    lista de origens com checkboxes e validações.
+- **Fase 1 — Paridade visual com WinRAR (8/8):**
+  - Menus, toolbar, `ColumnView` ordenável, barra de status, menu de contexto,
+    atalhos e preferências persistentes.
+- **Extras:** splash screen, ícone hicolor, associações MIME, créditos
+  WerneckLab e `install.sh`.
+- **Documentação:** `AGENTS.md`, `TAREFAS.md`, `docs/PLANO_DE_ACAO.md`,
+  `docs/ARQUITETURA.md`, `docs/DESIGN.md`, `CONTRIBUTING.md`, `SECURITY.md`.
 
 ## [0.1.0] — 2026-10-30
 

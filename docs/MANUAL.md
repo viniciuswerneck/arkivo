@@ -24,6 +24,7 @@ _(captura de tela do assistente de instalação)_
 - Crie um arquivo: clique em **Adicionar** (ou `Ctrl+N`).
 - Extraia: selecione itens e clique em **Extrair para** (ou `Alt+E`).
 - Teste integridade: **Testar** (ou `Alt+T`).
+- Veja propriedades de um item: selecione **um** arquivo e use o menu de contexto → **Propriedades** (nome, tamanho, compactado, método, CRC32 e data em duas colunas).
 - Navegue em pastas internas: duplo-clique para entrar, `Backspace` para subir.
 
 ![Menu Arquivo → Abrir](assets/manual/file-menu-open.png)

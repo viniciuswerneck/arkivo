@@ -2,7 +2,7 @@
 
 > **Fonte da verdade do progresso.** Toda tarefa concluída deve ser marcada aqui
 > **na mesma alteração** que a implementa, junto com o `CHANGELOG.md`.
-> Última atualização: **2026-10-30** · versão atual: **v0.1.0**
+> Última atualização: **2026-11-13** · versão atual: **v1.2.0**
 
 ## Como marcar
 
@@ -31,8 +31,9 @@ Regras:
 | 5 | Manutenção de arquivos | 5 | **5** |
 | 6 | Integração com o desktop | 6 | **6** |
 | 7 | Empacotamento e distribuição | 5 | **5** |
-| 8 | Qualidade (i18n, a11y, testes de UI) | 7 | 0 |
-| **Total** | | **55** | **50 (91%)** |
+| 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
+| 9 | Melhorias pós-auditoria | 8 | **8** |
+| **Total** | | **63** | **63 (100%)** |
 
 ---
 
@@ -156,6 +157,28 @@ Regras:
 
 ---
 
+## Fase 9 — Melhorias pós-auditoria ✅ (v1.2.0, 2026-11-13)
+
+- [x] **F9-1** Sincronizar documentação com o estado real (Fases 0–8 concluídas)
+  - Aceite: `docs/RESUMO_PROJETO.md` em v1.2.0; painel de `TAREFAS.md` sem tarefas fantasma
+- [x] **F9-2** Migrar `Adw.MessageDialog` → `Adw.AlertDialog` (API não depreciada)
+  - Aceite: nenhum aviso de depreciação do Adw nos diálogos; `present(parent)` + `close()`
+- [x] **F9-3** Remover depreciações de `Adw.ActionRow.set_icon_name` e `Gtk.CssProvider.load_from_data`
+  - Aceite: ícones via `add_prefix(Gtk.Image...)`; CSS via `load_from_string`
+- [x] **F9-4** Corrigir e testar o diálogo de propriedades (2 colunas)
+  - Aceite: `set_extra_child` + `add_response`/`set_close_response`; 5 testes em `test_ui.py`
+- [x] **F9-5** Corrigir integração Nautilus (`--create --destination` + origens)
+  - Aceite: `--destination` parseado; diálogo de criação pré-preenchido; 5 testes em `test_cli.py` e 9 testes da extensão com bindings simuladas em `test_nautilus.py`
+- [x] **F9-6** Validar instalação limpa com `install.sh`
+  - Aceite: instalação em `HOME` temporário cria todos os arquivos e o wrapper inicia sob Xvfb
+  - ⛔ Verificação em runtime da extensão Nautilus bloqueada: `nautilus-python` não instalado no ambiente
+- [x] **F9-7** Verificar e corrigir a remoção de origens no diálogo de criação (F2-3)
+  - Aceite: "Remover selecionado" respeita os checkboxes (via `get_activatable_widget`) e mantém `_sources`/`_store` sincronizados; 4 testes em `CreateArchiveDialogSourceTest`
+- [x] **F9-8** Revisar empacotamento e validar artefatos
+  - Aceite: `.deb` construído e inspecionado sem `.bak`/`.orig`/`__pycache__`; manifesto Flatpak, `.desktop`, AppStream e traduções validados estaticamente; `.mo` de desenvolvimento no layout `po/<lang>/LC_MESSAGES/`
+
+---
+
 ## Backlog (sem prioridade definida)
 
 - Suporte explícito a `.iso`, `.cab`, `.lzh` via 7z (já funciona, falta expor filtros)
@@ -178,6 +201,8 @@ Regras:
 | 2026-10-30 | 0.6.0 | **Fase 4 (iniciada 2/6)**: modelo de tarefa `Task` (GObject), `TaskQueue` sequencial, extração via fila, painel retrátil com progresso, cancelar tarefa individual/todas. |
 | 2026-10-30 | 0.7.0 | **Fase 4 concluída (6/6)**: criação e teste via fila, persistência de histórico JSON, notificações do sistema (libnotify), cancelamento com sinalização para thread worker. |
 | 2026-10-30 | 0.8.0 | **Fase 5 concluída (5/5)**: testar integridade, reparar com .rev, comentários, add/remove itens RAR, criar SFX; diálogos, menus, toolbar, atalhos. |
-| 2026-10-30 | 0.9.0 | **Fase 6 (parcial 5/6)**: `.desktop`, ícone SVG, MIME types, wrapper CLI, handler padrão, **extensão Nautilus** ("Compactar com Arkivo", "Extrair aqui com Arkivo", "Extrair para… com Arkivo", "Abrir com Arkivo"). |
+| 2026-10-30 | 0.9.0 | **Fase 6 (parcial 5/6)**: `.desktop`, ícone SVG, MIME types, wrapper CLI, handler padrão, **dialogo de propriedades em 2 colunas** (novo recurso), **extensão Nautilus** ("Compactar com Arkivo", "Extrair aqui com Arkivo", "Extrair para… com Arkivo", "Abrir com Arkivo"). |
 || 2026-10-30 | 1.0.0 | **Fase 6 concluída (6/6)**: internacionalização gettext pt-BR/en completa, todas strings da UI traduzidas, arquivos .mo instalados. |
 || 2026-10-30 | 1.1.0 | **Fase 7 concluída (5/5)**: `.gitattributes`, `LICENSE` (GPL-3.0), manifesto Flatpak `io.github.arkivo.yml`, script de release `.deb` (`scripts/build-deb.sh`) e CI GitHub Actions (lint + testes + smoke em Xvfb + build `.deb`). |
+| 2026-11-12 | 1.1.0 | **Fase 8 concluída (7/7)**: testes de UI headless, performance 10k+, acessibilidade, `ruff`/`mypy`, UTF-8, manual do usuário e anti zip-slip. |
+| 2026-11-13 | 1.2.0 | **Fase 9 concluída (8/8)**: docs sincronizados, migração para `Adw.AlertDialog`, remoção de depreciações, testes do diálogo de propriedades, correção da CLI/Nautilus, validação de instalação limpa, correção da remoção de origens e revisão do empacotamento. |

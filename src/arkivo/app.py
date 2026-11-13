@@ -31,6 +31,7 @@ class ArkivoApplication(Adw.Application):
         self._create_mode = kwargs.pop("create_mode", False)
         self._extract_here = kwargs.pop("extract_here", False)
         self._extract_mode = kwargs.pop("extract_mode", False)
+        self._create_destination = kwargs.pop("create_destination", None)
         self._cli_files = kwargs.pop("cli_files", [])
 
         super().__init__(
@@ -64,7 +65,7 @@ class ArkivoApplication(Adw.Application):
 
         # Handle CLI modes
         if self._create_mode:
-            window._new_archive()
+            window._new_archive(self._create_destination, self._cli_files or None)
         elif self._extract_here and self._cli_files:
             for path in self._cli_files:
                 window.load_archive(Path(path))
@@ -112,6 +113,7 @@ def _parse_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
         "create_mode": False,
         "extract_here": False,
         "extract_mode": False,
+        "create_destination": None,
         "cli_files": [],
     }
     remaining: list[str] = []
@@ -124,6 +126,10 @@ def _parse_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
             kwargs["extract_here"] = True
         elif arg == "--extract":
             kwargs["extract_mode"] = True
+        elif arg == "--destination":
+            i += 1
+            if i < len(argv):
+                kwargs["create_destination"] = argv[i]
         elif arg.startswith("-"):
             # Unknown option, pass through
             remaining.append(arg)

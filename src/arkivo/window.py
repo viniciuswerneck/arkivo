@@ -22,6 +22,7 @@ from .comment_dialog import CommentDialog  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
 from .i18n import _  # noqa: E402
 from .prefs import DEFAULTS  # noqa: E402
+from .properties_dialog import PropertiesDialog  # noqa: E402
 from .repair_dialog import RepairArchiveDialog  # noqa: E402
 from .sfx_dialog import CreateSFXDialog  # noqa: E402
 from .task_queue import Task, TaskQueue  # noqa: E402
@@ -55,7 +56,6 @@ CSS = b"""
 # Ações que só existem a partir de fases futuras ficam registradas e desabilitadas,
 # para que menus e toolbar mostrem o item (cinza) em vez de sumir.
 FUTURE_ACTIONS = {
-    "new": _("Novo arquivo (Fase 2)"),
     "add": _("Adicionar ao arquivo (Fase 2)"),
     "wizard": _("Assistente"),
     "compare": _("Comparar arquivos"),
@@ -72,10 +72,14 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self.set_default_icon_name("io.github.arkivo")
         self._prefs = prefs.load()
         self._large_icons = self._prefs.get("large_icons", True)
-        self.set_default_size(
-            self._prefs.get("window_width", 1000),
-            self._prefs.get("window_height", 660),
-        )
+        # Set reasonable default size with maximum constraints
+        width = self._prefs.get("window_width", 1000)
+        height = self._prefs.get("window_height", 660)
+        # Apply maximum size constraints for compatibility with various screen sizes
+        max_width = min(width, 1200)
+        max_height = min(height, 800)
+        self.set_default_size(max(600, max_width // 2), max(400, max_height // 2))
+        # Remove set_window_position - Gtk 4 handles positioning differently
         self._archive: Path | None = None
         self._entries: list[backend.Entry] = []
         self._archive_root: list[backend.Entry] = []  # all entries from archive
@@ -102,6 +106,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     # ------------------------------------------------------------- ações
     def _build_actions(self) -> None:
         self._add_action("open", self._choose_archive)
+        self._add_action("new", self._new_archive)
         self._add_action("add", self._new_archive)
         self._add_action("extract", self._choose_destination)
         self._add_action("extract-here", self._extract_here)
@@ -120,6 +125,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("show-column", self._on_show_column)
         self._add_action("find", self._show_find)
         self._add_action("view", self._view_selected)
+        self._add_action("info", self._show_info)
 
         for name in FUTURE_ACTIONS:
             self._add_action(name, None)
@@ -207,7 +213,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if display is None:
             return
         provider = Gtk.CssProvider()
-        provider.load_from_data(CSS)
+        provider.load_from_string(CSS.decode("utf-8"))
         Gtk.StyleContext.add_provider_for_display(
             display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
@@ -752,10 +758,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
         has_active_task = any(t.status == "running" for t in tasks)
         can_work = has_archive and not has_active_task
         is_rar = archive is not None and backend.is_rar(archive)
-        has_selection = (
-            has_archive
-            and self._selection.get_selection()
-            and self._selection.get_selection().get_size() > 0
+        selection = self._selection.get_selection()
+        has_selection = has_archive and selection is not None and selection.get_size() > 0
+        has_single_selection = (
+            has_archive and selection is not None and selection.get_size() == 1
         )
 
         enabled = {
@@ -770,6 +776,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "close": can_work,
             "refresh": can_work,
             "select-all": can_work,
+            "info": can_work and has_single_selection,
         }
         for name in (
             *FUTURE_ACTIONS,
@@ -942,12 +949,16 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self.load_archive(Path(file.get_path()))
 
     # --------------------------------------------------------------- criar
-    def _new_archive(self) -> None:
+    def _new_archive(
+        self, destination: str | None = None, sources: list[str] | None = None
+    ) -> None:
         if self._busy:
             return
         dialog = CreateArchiveDialog(self)
+        if destination or sources:
+            dialog.set_initial(destination, sources)
         dialog.connect("response", self._on_create_dialog_response)
-        dialog.present()
+        dialog.present(self)
 
     def _on_create_dialog_response(self, dialog: CreateArchiveDialog, response: str) -> None:
         if response != "create":
@@ -1153,6 +1164,21 @@ class ArkivoWindow(Adw.ApplicationWindow):
             # Clean up after a delay
             GLib.timeout_add_seconds(30, lambda: shutil.rmtree(temp_dir, ignore_errors=True))
 
+    def _show_info(self) -> None:
+        """Show file properties in a 2-column modal dialog."""
+        if self._archive is None:
+            return
+        selection = self._selection.get_selection()
+        if not selection or selection.get_size() != 1:
+            return
+        for i in range(self._filter.get_n_items()):
+            if selection.contains(i):
+                item = self._filter.get_item(i)
+                if item is not None:
+                    dialog = PropertiesDialog(self, item)
+                    dialog.present(self)
+                break
+
     def _reload(self) -> None:
         if self._archive is not None:
             self.load_archive(self._archive)
@@ -1247,14 +1273,14 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._archive is None:
             return
         dialog = RepairArchiveDialog(self, self._archive)
-        dialog.present()
+        dialog.present(self)
 
     def _show_comment(self) -> None:
         """Abre diálogo para ver/editar comentário do arquivo RAR."""
         if self._archive is None:
             return
         dialog = CommentDialog(self, self._archive)
-        dialog.present()
+        dialog.present(self)
 
     def _delete_selected(self) -> None:
         """Remove itens selecionados do arquivo RAR."""
@@ -1266,8 +1292,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         # Confirm dialog
-        dialog = Adw.MessageDialog(
-            transient_for=self,
+        dialog = Adw.AlertDialog(
             heading=_("Excluir itens do arquivo"),
             body=_("Remover {count} item(s) de {name}?").format(
                 count=len(members), name=archive.name
@@ -1278,10 +1303,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
         dialog.set_response_appearance("delete", Adw.ResponseAppearance.DESTRUCTIVE)
         dialog.set_default_response("cancel")
         dialog.connect("response", lambda d, r: self._on_delete_confirmed(d, r, members))
-        dialog.present()
+        dialog.present(self)
 
     def _on_delete_confirmed(
-        self, dialog: Adw.MessageDialog, response: str, members: list[str]
+        self, dialog: Adw.AlertDialog, response: str, members: list[str]
     ) -> None:
         if response != "delete" or self._archive is None:
             return
@@ -1330,7 +1355,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _create_sfx(self) -> None:
         """Abre diálogo para criar arquivo SFX."""
         dialog = CreateSFXDialog(self)
-        dialog.present()
+        dialog.present(self)
 
     def _on_destination_chosen(self, dialog: Gtk.FileDialog, result) -> None:
         try:
@@ -1406,11 +1431,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
             pass  # Silently ignore notification failures
 
     def _show_error(self, message: str) -> None:
-        dialog = Adw.MessageDialog(transient_for=self, heading=_("Não foi possível concluir"))
+        dialog = Adw.AlertDialog(heading=_("Não foi possível concluir"))
         dialog.set_body(message)
         dialog.add_response("ok", _("OK"))
         dialog.set_default_response("ok")
-        dialog.present()
+        dialog.present(self)
 
     def _toggle_icons(self) -> None:
         self._large_icons = not self._large_icons
@@ -1459,7 +1484,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                         break
 
     def _show_shortcuts(self) -> None:
-        dialog = Adw.MessageDialog(transient_for=self, heading=_("Atalhos de teclado"))
+        dialog = Adw.AlertDialog(heading=_("Atalhos de teclado"))
         dialog.set_body(
             "Ctrl+O\t" + _("Abrir arquivo") + "\n"
             "Ctrl+N\t" + _("Novo arquivo") + "\n"
@@ -1476,7 +1501,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "F1\t" + _("Esta ajuda")
         )
         dialog.add_response("ok", _("OK"))
-        dialog.present()
+        dialog.present(self)
 
     def _show_about(self) -> None:
         dialog = Adw.AboutDialog(

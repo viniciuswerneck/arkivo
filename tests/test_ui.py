@@ -26,6 +26,8 @@ if _HAS_DISPLAY:
 
         from arkivo import backend
         from arkivo.create_dialog import CreateArchiveDialog
+        from arkivo.items import EntryItem
+        from arkivo.properties_dialog import PropertiesDialog
         from arkivo.window import ArkivoWindow
 
         Gtk.init()
@@ -180,7 +182,7 @@ class WindowSmokeTest(unittest.TestCase):
             self.skipTest("binário '7z' ausente para criar ZIP")
 
         dialog = CreateArchiveDialog(self.window)
-        self.addCleanup(dialog.destroy)
+        self.addCleanup(lambda: dialog.close() if dialog.get_root() is not None else None)
 
         source = self.tmp / "entrada.txt"
         source.write_text("conteúdo\n", encoding="utf-8")
@@ -199,6 +201,86 @@ class WindowSmokeTest(unittest.TestCase):
 
         backend.create_archive(config["dest"], config["sources"], fmt=config["fmt"])
         self.assertTrue(dest.is_file())
+
+
+@unittest.skipUnless(_UI_AVAILABLE, f"UI indisponível: {_UI_IMPORT_ERROR}")
+class CreateArchiveDialogSourceTest(unittest.TestCase):
+    """F2-3 — lista de origens com checkboxes e remoção."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = Adw.Application(
+            application_id="io.github.arkivo.CreateSourceTest",
+            flags=Gio.ApplicationFlags.NON_UNIQUE,
+        )
+        try:
+            cls.app.register(None)
+        except Exception:
+            pass
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-src-"))
+        self.window = ArkivoWindow(application=self.app)
+        self.dialog = CreateArchiveDialog(self.window)
+        self.addCleanup(self._cleanup)
+
+    def _cleanup(self) -> None:
+        if self.dialog.get_root() is not None:
+            self.dialog.close()
+        self.window.destroy()
+        import shutil
+
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _fill(self, names: list[str]) -> list[Path]:
+        paths = [self.tmp / name for name in names]
+        self.dialog.set_initial(str(self.tmp / "saida.rar"), [str(p) for p in paths])
+        return paths
+
+    def _check(self, index: int) -> None:
+        row = self.dialog._list.get_row_at_index(index)
+        assert row is not None
+        check = row.get_activatable_widget()
+        assert isinstance(check, Gtk.CheckButton)
+        check.set_active(True)
+
+    def test_remove_only_checked_source(self) -> None:
+        _, b, c = self._fill(["a.txt", "b.txt", "c.txt"])
+        self._check(0)
+        self.dialog._remove_selected(None)
+
+        self.assertEqual(self.dialog._sources, [b.resolve(), c.resolve()])
+        self.assertEqual(self.dialog._store.get_n_items(), 2)
+
+    def test_remove_multiple_checked_sources(self) -> None:
+        _, b, _ = self._fill(["a.txt", "b.txt", "c.txt"])
+        self._check(0)
+        self._check(2)
+        self.dialog._remove_selected(None)
+
+        self.assertEqual(self.dialog._sources, [b.resolve()])
+        self.assertEqual(self.dialog._store.get_n_items(), 1)
+
+    def test_remove_without_selection_keeps_all(self) -> None:
+        self._fill(["a.txt", "b.txt"])
+        self.dialog._remove_selected(None)
+
+        self.assertEqual(len(self.dialog._sources), 2)
+        self.assertEqual(self.dialog._store.get_n_items(), 2)
+        self.assertTrue(self.dialog._status.get_text())
+
+    def test_store_and_sources_stay_in_sync(self) -> None:
+        self._fill(["a.txt", "b.txt", "c.txt", "d.txt"])
+        self._check(1)
+        self._check(3)
+        self.dialog._remove_selected(None)
+
+        store_items = [
+            self.dialog._store.get_string(i)
+            for i in range(self.dialog._store.get_n_items())
+        ]
+        self.assertEqual(len(store_items), len(self.dialog._sources))
+        self.assertEqual([str(p) for p in self.dialog._sources], store_items)
 
 
 @unittest.skipUnless(_UI_AVAILABLE, f"UI indisponível: {_UI_IMPORT_ERROR}")
@@ -239,6 +321,68 @@ class AccessibilityTest(unittest.TestCase):
         self.assertTrue(handled)
         self.assertEqual(self.window._search_entry.get_text(), "")
         self.assertFalse(self.window._search_entry.get_visible())
+
+
+@unittest.skipUnless(_UI_AVAILABLE, f"UI indisponível: {_UI_IMPORT_ERROR}")
+class PropertiesDialogTest(unittest.TestCase):
+    """P0.3 — diálogo de propriedades em 2 colunas (bordas)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.app = Adw.Application(
+            application_id="io.github.arkivo.PropsTest",
+            flags=Gio.ApplicationFlags.NON_UNIQUE,
+        )
+        try:
+            cls.app.register(None)
+        except Exception:
+            pass
+
+    def setUp(self) -> None:
+        self.window = ArkivoWindow(application=self.app)
+
+    def tearDown(self) -> None:
+        self.window.destroy()
+
+    def _item(self, **kwargs) -> EntryItem:
+        return EntryItem(**kwargs)
+
+    def _build(self, item: EntryItem) -> PropertiesDialog:
+        dialog = PropertiesDialog(self.window, item)
+        self.addCleanup(lambda: dialog.close() if dialog.get_root() is not None else None)
+        return dialog
+
+    def test_file_entry_with_full_metadata(self) -> None:
+        item = self._item(
+            name="relatório final.pdf",
+            size_text="1.5 MB",
+            packed_text="900 KB",
+            mtime="2026-10-30 00:04",
+            crc="ABCD1234",
+            method="-m3",
+            is_dir=False,
+        )
+        dialog = self._build(item)
+        self.assertIsNotNone(dialog.get_extra_child())
+
+    def test_directory_entry(self) -> None:
+        item = self._item(name="pasta/", is_dir=True)
+        dialog = self._build(item)
+        self.assertIsNotNone(dialog.get_extra_child())
+
+    def test_missing_metadata_uses_placeholder(self) -> None:
+        # CRC/método/data ausentes não devem derrubar a construção.
+        item = self._item(name="sem_meta.bin", size_text="0 B", packed_text="0 B")
+        dialog = self._build(item)
+        self.assertIsNotNone(dialog.get_extra_child())
+
+    def test_show_info_without_archive_is_noop(self) -> None:
+        # Sem arquivo aberto, a ação "info" não deve levantar.
+        self.assertIsNone(self.window._archive)
+        self.window._show_info()
+
+    def test_info_action_registered(self) -> None:
+        self.assertIn("info", self.window.list_actions())
 
 
 if __name__ == "__main__":

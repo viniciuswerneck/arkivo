@@ -47,6 +47,8 @@ cp -r src data "$PKG_DIR/usr/lib/arkivo/"
 cp splash.jpeg "$PKG_DIR/usr/lib/arkivo/"
 find "$PKG_DIR/usr/lib/arkivo" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$PKG_DIR/usr/lib/arkivo" -type f -name "*.pyc" -delete
+# Não empacotar backups locais de edição (*.bak, *.orig).
+find "$PKG_DIR/usr/lib/arkivo" -type f \( -name "*.bak" -o -name "*.orig" -o -name "*.bak2" \) -delete
 
 # Wrapper com o root correto para instalação em /usr.
 sed "s|__ARKIVO_ROOT__|/usr/lib/arkivo|g" arkivo-wrapper \

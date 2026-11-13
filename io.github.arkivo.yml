@@ -61,4 +61,8 @@ modules:
           - build
           - build-dir
           - dist
+          - tests
           - "**/__pycache__"
+          - "**/*.bak"
+          - "**/*.orig"
+          - "**/*.bak2"

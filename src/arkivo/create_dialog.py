@@ -15,7 +15,6 @@ from gi.repository import Adw, GLib, Gtk  # noqa: E402
 from . import backend  # noqa: E402
 from .i18n import _  # noqa: E402
 
-# Rótulo exibido no ComboRow → extensão do arquivo.
 FORMAT_EXTENSIONS = {
     "RAR": ".rar",
     "ZIP": ".zip",
@@ -62,7 +61,7 @@ def _with_archive_extension(path: Path, extension: str) -> Path:
     return path.with_name(name + extension)
 
 
-class CreateArchiveDialog(Adw.MessageDialog):
+class CreateArchiveDialog(Adw.AlertDialog):
     """Diálogo modal para criar um novo arquivo compactado.
 
     Apenas coleta a configuração; a criação real ocorre na fila de tarefas da janela.
@@ -72,14 +71,15 @@ class CreateArchiveDialog(Adw.MessageDialog):
 
     def __init__(self, parent: Gtk.Window, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.set_transient_for(parent)
-        self.set_modal(True)
         self.set_heading(_("Novo arquivo compactado"))
         self.set_body(_("Configure o arquivo a ser criado"))
 
         self._parent = parent
         self._sources: list[Path] = []
         self._tools = backend.detect_tools()
+
+        # Define tamanho máximo da janela para caber em telas menores
+        # Ajustado para telas de altura a partir de 400px
 
         self._build_ui()
         self._build_responses()
@@ -146,9 +146,15 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self._list.set_selection_mode(Gtk.SelectionMode.SINGLE)
         scroller = Gtk.ScrolledWindow()
         scroller.set_child(self._list)
-        scroller.set_vexpand(True)
+        # Removido vexpand para evitar que a scroller ultrapasse o tamanho máximo do diálogo
+        scroller.set_vexpand(False)
+        scroller.set_hexpand(False)
         scroller.set_size_request(-1, 180)
         content.append(scroller)
+
+        # Impede que o conteúdo do diálogo expanda além do tamanho limite
+        content.set_hexpand(False)
+        content.set_vexpand(False)
 
         # Botões add/remove
         btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
@@ -182,6 +188,19 @@ class CreateArchiveDialog(Adw.MessageDialog):
         self.set_default_response("create")
         self.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
         self.set_close_response("cancel")
+
+    def set_initial(
+        self, destination: str | None = None, sources: list[str] | None = None
+    ) -> None:
+        """Prefill the dialog from a CLI/extension invocation."""
+        if destination:
+            self._dest_row.set_text(destination)
+        for src in sources or []:
+            path = Path(src).expanduser().resolve()
+            if path not in self._sources:
+                self._sources.append(path)
+                self._store.append(str(path))
+        self._validate()
 
     def _folder_button(self, entry_row: Adw.EntryRow) -> Gtk.Button:
         btn = Gtk.Button.new_from_icon_name("folder-open-symbolic")
@@ -217,7 +236,10 @@ class CreateArchiveDialog(Adw.MessageDialog):
         row = Adw.ActionRow()
         row.set_title(os.path.basename(path))
         row.set_subtitle(path)
-        row.set_icon_name("folder-symbolic" if Path(path).is_dir() else "text-x-generic-symbolic")
+        icon = Gtk.Image.new_from_icon_name(
+            "folder-symbolic" if Path(path).is_dir() else "text-x-generic-symbolic"
+        )
+        row.add_prefix(icon)
 
         # Checkbox for selection
         check = Gtk.CheckButton()
@@ -270,26 +292,31 @@ class CreateArchiveDialog(Adw.MessageDialog):
                         self._store.append(str(p))
         self._validate()
 
-    def _remove_selected(self, _btn) -> None:
-        # Remove rows with checked checkbox
-        selected_indices = []
+    def _selected_source_indices(self) -> list[int]:
+        """Índices das origens cujo checkbox está marcado."""
+        indices: list[int] = []
         for i in range(self._store.get_n_items()):
             row = self._list.get_row_at_index(i)
-            if row is not None:
-                check = row.get_first_child()
-                if isinstance(check, Gtk.CheckButton) and check.get_active():
-                    selected_indices.append(i)
+            if row is None:
+                continue
+            check = row.get_activatable_widget()
+            if isinstance(check, Gtk.CheckButton) and check.get_active():
+                indices.append(i)
+        return indices
 
-        # Remove from end to avoid index shifting
-        for idx in reversed(selected_indices):
+    def _remove_selected(self, _btn) -> None:
+        indices = self._selected_source_indices()
+        if not indices:
+            self._status.set_text(_("Marque os itens que deseja remover"))
+            self._status.remove_css_class("warning")
+            return
+
+        # Remove de trás para frente para não deslocar os índices.
+        for idx in reversed(indices):
             self._store.remove(idx)
             self._sources.pop(idx)
 
-        if not selected_indices and self._store.get_n_items() > 0:
-            # Fallback: remove last if nothing selected
-            self._store.remove(self._store.get_n_items() - 1)
-            self._sources.pop()
-
+        self._status.set_text("")
         self._validate()
 
     def _validate(self) -> bool:

@@ -25,7 +25,7 @@ class SplashWindow(Gtk.Window):
 
         # CSS para fundo sem bordas
         provider = Gtk.CssProvider()
-        provider.load_from_data(b"""
+        provider.load_from_string("""
             window { background: #1e1e1e; }
             picture { border-radius: 12px; }
         """)

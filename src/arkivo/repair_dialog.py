@@ -16,15 +16,13 @@ from . import backend  # noqa: E402
 from .i18n import _  # noqa: E402
 
 
-class RepairArchiveDialog(Adw.MessageDialog):
+class RepairArchiveDialog(Adw.AlertDialog):
     """Diálogo modal para reparar um arquivo RAR."""
 
     __gtype_name__ = "RepairArchiveDialog"
 
     def __init__(self, parent: Gtk.Window, archive: Path, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.set_transient_for(parent)
-        self.set_modal(True)
         self.set_heading(_("Reparar arquivo RAR"))
         self.set_body(_("Arquivo: {name}").format(name=archive.name))
 
@@ -95,7 +93,7 @@ class RepairArchiveDialog(Adw.MessageDialog):
         row = Adw.ActionRow()
         row.set_title(Path(path).name)
         row.set_subtitle(path)
-        row.set_icon_name("package-x-generic-symbolic")
+        row.add_prefix(Gtk.Image.new_from_icon_name("package-x-generic-symbolic"))
 
         check = Gtk.CheckButton()
         check.set_valign(Gtk.Align.CENTER)
@@ -186,5 +184,9 @@ class RepairArchiveDialog(Adw.MessageDialog):
         else:
             self._status.set_text(_("Reparação concluída"))
             self._status.remove_css_class("error")
-            GLib.timeout_add(800, lambda: self.response("repair") or False)
+            GLib.timeout_add(800, self._close_after_success)
+        return GLib.SOURCE_REMOVE
+
+    def _close_after_success(self) -> bool:
+        self.close()
         return GLib.SOURCE_REMOVE

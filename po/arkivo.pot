@@ -6,9 +6,9 @@
 #, fuzzy
 msgid ""
 msgstr ""
-"Project-Id-Version: Arkivo 0.1.0\n"
+"Project-Id-Version: Arkivo 1.1.0\n"
 "Report-Msgid-Bugs-To: https://github.com/viniciuswerneck/arkivo/issues\n"
-"POT-Creation-Date: 2026-10-30 12:14-0300\n"
+"POT-Creation-Date: 2026-11-12 23:23-0300\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,40 +17,40 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/arkivo/comment_dialog.py:28
+#: src/arkivo/comment_dialog.py:26
 msgid "Comentário do arquivo"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:29 src/arkivo/repair_dialog.py:29
+#: src/arkivo/comment_dialog.py:27 src/arkivo/repair_dialog.py:27
 #, python-brace-format
 msgid "Arquivo: {name}"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:69
+#: src/arkivo/comment_dialog.py:67 src/arkivo/properties_dialog.py:25
 msgid "Fechar"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:70
+#: src/arkivo/comment_dialog.py:68
 msgid "Salvar"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:91 src/arkivo/comment_dialog.py:135
-#: src/arkivo/repair_dialog.py:182 src/arkivo/sfx_dialog.py:317
-#: src/arkivo/task_queue.py:171
+#: src/arkivo/comment_dialog.py:89 src/arkivo/comment_dialog.py:135
+#: src/arkivo/repair_dialog.py:182 src/arkivo/sfx_dialog.py:332
+#: src/arkivo/task_queue.py:178
 #, python-brace-format
 msgid "Erro: {error}"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:105
+#: src/arkivo/comment_dialog.py:103
 msgid "Salvando comentário…"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:127
+#: src/arkivo/comment_dialog.py:125
 #, python-brace-format
 msgid "Salvando… {message}"
 msgstr ""
 
-#: src/arkivo/comment_dialog.py:129
+#: src/arkivo/comment_dialog.py:128
 #, python-brace-format
 msgid "Salvando… {percent:.0%} {message}"
 msgstr ""
@@ -59,139 +59,172 @@ msgstr ""
 msgid "Comentário salvo"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:31
+#: src/arkivo/create_dialog.py:74
 msgid "Novo arquivo compactado"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:32
+#: src/arkivo/create_dialog.py:75
 msgid "Configure o arquivo a ser criado"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:49 src/arkivo/window.py:224
+#: src/arkivo/create_dialog.py:95 src/arkivo/window.py:230
 msgid "Arquivo"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:56
+#: src/arkivo/create_dialog.py:102
 msgid "Formato"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:56
+#: src/arkivo/create_dialog.py:102
 msgid "Escolha o formato do arquivo"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:67 src/arkivo/sfx_dialog.py:66
+#: src/arkivo/create_dialog.py:114 src/arkivo/sfx_dialog.py:70
 msgid "Nível de compressão"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:67 src/arkivo/sfx_dialog.py:66
+#: src/arkivo/create_dialog.py:114 src/arkivo/sfx_dialog.py:70
 msgid "0 = armazenar, 5 = máximo"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:75 src/arkivo/sfx_dialog.py:74
+#: src/arkivo/create_dialog.py:123 src/arkivo/sfx_dialog.py:79
 msgid "Senha (opcional)"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:79 src/arkivo/sfx_dialog.py:78
+#: src/arkivo/create_dialog.py:127 src/arkivo/sfx_dialog.py:83
 msgid "Confirmar senha"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:87 src/arkivo/sfx_dialog.py:86
+#: src/arkivo/create_dialog.py:135 src/arkivo/sfx_dialog.py:91
 msgid "Arquivos a adicionar"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:109 src/arkivo/sfx_dialog.py:108
+#: src/arkivo/create_dialog.py:163 src/arkivo/sfx_dialog.py:119
 msgid "Adicionar arquivo…"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:113 src/arkivo/sfx_dialog.py:112
+#: src/arkivo/create_dialog.py:167 src/arkivo/sfx_dialog.py:123
 msgid "Adicionar pasta…"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:117 src/arkivo/repair_dialog.py:73
-#: src/arkivo/sfx_dialog.py:116
+#: src/arkivo/create_dialog.py:171 src/arkivo/repair_dialog.py:71
+#: src/arkivo/sfx_dialog.py:127
 msgid "Remover selecionado"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:131 src/arkivo/repair_dialog.py:87
-#: src/arkivo/sfx_dialog.py:130 src/arkivo/window.py:1236
+#: src/arkivo/create_dialog.py:185 src/arkivo/repair_dialog.py:85
+#: src/arkivo/sfx_dialog.py:141 src/arkivo/window.py:1301
 msgid "Cancelar"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:132
+#: src/arkivo/create_dialog.py:186
 msgid "Criar"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:140 src/arkivo/sfx_dialog.py:139
+#: src/arkivo/create_dialog.py:207 src/arkivo/sfx_dialog.py:150
 msgid "Escolher pasta de destino"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:146
+#: src/arkivo/create_dialog.py:213
 msgid "Salvar arquivo compactado como"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:193 src/arkivo/sfx_dialog.py:175
+#: src/arkivo/create_dialog.py:253 src/arkivo/sfx_dialog.py:188
 msgid "Escolher arquivos"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:215 src/arkivo/sfx_dialog.py:197
+#: src/arkivo/create_dialog.py:275 src/arkivo/sfx_dialog.py:210
 msgid "Escolher pastas"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:268
+#: src/arkivo/create_dialog.py:310
+msgid "Marque os itens que deseja remover"
+msgstr ""
+
+#: src/arkivo/create_dialog.py:333
 msgid "Arquivo já existe — será sobrescrito"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:276 src/arkivo/sfx_dialog.py:247
+#: src/arkivo/create_dialog.py:341 src/arkivo/sfx_dialog.py:260
 msgid "Senhas não coincidem"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:280
+#: src/arkivo/create_dialog.py:345
 msgid "Arquivo já existe"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:285
+#: src/arkivo/create_dialog.py:350
 msgid "Formato RAR requer binário 'rar' instalado"
 msgstr ""
 
-#: src/arkivo/create_dialog.py:299 src/arkivo/sfx_dialog.py:266
+#: src/arkivo/create_dialog.py:364 src/arkivo/sfx_dialog.py:279
 msgid "Sem permissão para escrever no destino"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:28
+#: src/arkivo/properties_dialog.py:23
+msgid "Propriedades do arquivo"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:54 src/arkivo/window.py:426
+msgid "Tamanho"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:63 src/arkivo/window.py:433
+msgid "Compactado"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:80 src/arkivo/window.py:450
+msgid "Método"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:82 src/arkivo/properties_dialog.py:90
+#: src/arkivo/properties_dialog.py:106
+msgid "—"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:88 src/arkivo/window.py:447
+msgid "CRC32"
+msgstr ""
+
+#: src/arkivo/properties_dialog.py:102 src/arkivo/window.py:440
+msgid "Modificado"
+msgstr ""
+
+#: src/arkivo/repair_dialog.py:26
 msgid "Reparar arquivo RAR"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:47
+#: src/arkivo/repair_dialog.py:45
 msgid "Volumes de recuperação (.rev) — opcional:"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:69
+#: src/arkivo/repair_dialog.py:67
 msgid "Adicionar .rev…"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:88 src/arkivo/window.py:230
-#: src/arkivo/window.py:276 src/arkivo/window.py:566
+#: src/arkivo/repair_dialog.py:86 src/arkivo/window.py:236
+#: src/arkivo/window.py:289 src/arkivo/window.py:584
 msgid "Reparar"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:108
+#: src/arkivo/repair_dialog.py:106
 msgid "Escolher volumes de recuperação (.rev)"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:113
+#: src/arkivo/repair_dialog.py:111
 msgid "Volumes de recuperação"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:152
+#: src/arkivo/repair_dialog.py:150
 msgid "Reparando…"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:174
+#: src/arkivo/repair_dialog.py:172
 #, python-brace-format
 msgid "Reparando… {message}"
 msgstr ""
 
-#: src/arkivo/repair_dialog.py:176
+#: src/arkivo/repair_dialog.py:175
 #, python-brace-format
 msgid "Reparando… {percent:.0%} {message}"
 msgstr ""
@@ -200,531 +233,507 @@ msgstr ""
 msgid "Reparação concluída"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:29
+#: src/arkivo/sfx_dialog.py:27
 msgid "Criar arquivo auto-extraível (SFX)"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:30
+#: src/arkivo/sfx_dialog.py:28
 msgid "Configure o arquivo SFX a ser criado"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:47
+#: src/arkivo/sfx_dialog.py:48
 msgid "Arquivo SFX"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:55
+#: src/arkivo/sfx_dialog.py:56
 msgid "Módulo SFX"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:58
+#: src/arkivo/sfx_dialog.py:60
 msgid "default.sfx ou caminho para módulo personalizado"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:131
+#: src/arkivo/sfx_dialog.py:142
 msgid "Criar SFX"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:145
+#: src/arkivo/sfx_dialog.py:156
 msgid "Salvar arquivo SFX como"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:254
+#: src/arkivo/sfx_dialog.py:267
 msgid "Criação de SFX requer binário 'rar' instalado"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:284
+#: src/arkivo/sfx_dialog.py:297
 msgid "Criando SFX…"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:309
+#: src/arkivo/sfx_dialog.py:322
 #, python-brace-format
 msgid "Criando… {message}"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:311
+#: src/arkivo/sfx_dialog.py:325
 #, python-brace-format
 msgid "Criando… {percent:.0%} {message}"
 msgstr ""
 
-#: src/arkivo/sfx_dialog.py:320
+#: src/arkivo/sfx_dialog.py:335
 msgid "SFX criado com sucesso"
 msgstr ""
 
-#: src/arkivo/task_queue.py:51
+#: src/arkivo/task_queue.py:52
 #, python-brace-format
 msgid "Extraindo {archive} → {destination}"
 msgstr ""
 
-#: src/arkivo/task_queue.py:63
+#: src/arkivo/task_queue.py:66
 #, python-brace-format
 msgid "Criando {archive} com {count} itens"
 msgstr ""
 
-#: src/arkivo/task_queue.py:74
+#: src/arkivo/task_queue.py:79
 #, python-brace-format
 msgid "Testando integridade de {archive}"
 msgstr ""
 
-#: src/arkivo/task_queue.py:175
+#: src/arkivo/task_queue.py:182
 msgid "Concluído"
 msgstr ""
 
-#: src/arkivo/task_queue.py:186 src/arkivo/task_queue.py:201
+#: src/arkivo/task_queue.py:193 src/arkivo/task_queue.py:208
 msgid "Cancelado"
-msgstr ""
-
-#: src/arkivo/window.py:58
-msgid "Novo arquivo (Fase 2)"
 msgstr ""
 
 #: src/arkivo/window.py:59
 msgid "Adicionar ao arquivo (Fase 2)"
 msgstr ""
 
-#: src/arkivo/window.py:60 src/arkivo/window.py:234 src/arkivo/window.py:280
+#: src/arkivo/window.py:60 src/arkivo/window.py:240 src/arkivo/window.py:296
 msgid "Assistente"
 msgstr ""
 
-#: src/arkivo/window.py:61 src/arkivo/window.py:241
+#: src/arkivo/window.py:61 src/arkivo/window.py:247
 msgid "Comparar arquivos"
 msgstr ""
 
-#: src/arkivo/window.py:62 src/arkivo/window.py:246
+#: src/arkivo/window.py:62 src/arkivo/window.py:252
 msgid "Favoritos"
 msgstr ""
 
-#: src/arkivo/window.py:63 src/arkivo/window.py:255
+#: src/arkivo/window.py:63 src/arkivo/window.py:261
 msgid "Preferências"
 msgstr ""
 
-#: src/arkivo/window.py:220
+#: src/arkivo/window.py:226
 msgid "Abrir…"
 msgstr ""
 
-#: src/arkivo/window.py:221
+#: src/arkivo/window.py:227
 msgid "Novo arquivo…"
 msgstr ""
 
-#: src/arkivo/window.py:222 src/arkivo/window.py:1419
+#: src/arkivo/window.py:228 src/arkivo/window.py:1491
 msgid "Fechar arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:223 src/arkivo/window.py:1420
+#: src/arkivo/window.py:229 src/arkivo/window.py:1492
 msgid "Sair"
 msgstr ""
 
-#: src/arkivo/window.py:227
+#: src/arkivo/window.py:233
 msgid "Adicionar…"
 msgstr ""
 
-#: src/arkivo/window.py:228 src/arkivo/window.py:561 src/arkivo/window.py:1421
+#: src/arkivo/window.py:234 src/arkivo/window.py:579 src/arkivo/window.py:1493
 msgid "Extrair para…"
 msgstr ""
 
-#: src/arkivo/window.py:229 src/arkivo/window.py:275 src/arkivo/window.py:565
-#: src/arkivo/window.py:1423
+#: src/arkivo/window.py:235 src/arkivo/window.py:286 src/arkivo/window.py:583
+#: src/arkivo/window.py:1495
 msgid "Testar"
 msgstr ""
 
-#: src/arkivo/window.py:231 src/arkivo/window.py:277 src/arkivo/window.py:563
-#: src/arkivo/window.py:1424
+#: src/arkivo/window.py:237 src/arkivo/window.py:293 src/arkivo/window.py:581
+#: src/arkivo/window.py:1496
 msgid "Ver"
 msgstr ""
 
-#: src/arkivo/window.py:232 src/arkivo/window.py:278 src/arkivo/window.py:567
-#: src/arkivo/window.py:1237 src/arkivo/window.py:1425
+#: src/arkivo/window.py:238 src/arkivo/window.py:294 src/arkivo/window.py:585
+#: src/arkivo/window.py:1302 src/arkivo/window.py:1497
 msgid "Excluir"
 msgstr ""
 
-#: src/arkivo/window.py:233
+#: src/arkivo/window.py:239
 msgid "Localizar…"
 msgstr ""
 
-#: src/arkivo/window.py:235
+#: src/arkivo/window.py:241
 msgid "Comandos"
 msgstr ""
 
-#: src/arkivo/window.py:238 src/arkivo/window.py:568
+#: src/arkivo/window.py:244 src/arkivo/window.py:586
 msgid "Comentário…"
 msgstr ""
 
-#: src/arkivo/window.py:239
+#: src/arkivo/window.py:245
 msgid "Gerar SFX…"
 msgstr ""
 
-#: src/arkivo/window.py:240
+#: src/arkivo/window.py:246
 msgid "Informações"
 msgstr ""
 
-#: src/arkivo/window.py:242
+#: src/arkivo/window.py:248
 msgid "Ferramentas"
 msgstr ""
 
-#: src/arkivo/window.py:245
+#: src/arkivo/window.py:251
 msgid "Adicionar aos favoritos"
 msgstr ""
 
-#: src/arkivo/window.py:249
+#: src/arkivo/window.py:255
 msgid "Ícones grandes"
 msgstr ""
 
-#: src/arkivo/window.py:250
+#: src/arkivo/window.py:256
 msgid "Coluna: Tamanho"
 msgstr ""
 
-#: src/arkivo/window.py:251
+#: src/arkivo/window.py:257
 msgid "Coluna: Compactado"
 msgstr ""
 
-#: src/arkivo/window.py:252
+#: src/arkivo/window.py:258
 msgid "Coluna: Modificado"
 msgstr ""
 
-#: src/arkivo/window.py:253
+#: src/arkivo/window.py:259
 msgid "Coluna: CRC32"
 msgstr ""
 
-#: src/arkivo/window.py:254
+#: src/arkivo/window.py:260
 msgid "Coluna: Método"
 msgstr ""
 
-#: src/arkivo/window.py:256
+#: src/arkivo/window.py:262
 msgid "Opções"
 msgstr ""
 
-#: src/arkivo/window.py:259 src/arkivo/window.py:1415
+#: src/arkivo/window.py:265 src/arkivo/window.py:1487
 msgid "Atalhos de teclado"
 msgstr ""
 
-#: src/arkivo/window.py:260
+#: src/arkivo/window.py:266
 msgid "Sobre o Arkivo"
 msgstr ""
 
-#: src/arkivo/window.py:261
+#: src/arkivo/window.py:267
 msgid "Ajuda"
 msgstr ""
 
-#: src/arkivo/window.py:273
+#: src/arkivo/window.py:279
 msgid "Adicionar"
 msgstr ""
 
-#: src/arkivo/window.py:273
+#: src/arkivo/window.py:279
 msgid "Adicionar ao arquivo (Alt+A)"
 msgstr ""
 
-#: src/arkivo/window.py:274
+#: src/arkivo/window.py:282
 msgid "Extrair para"
 msgstr ""
 
-#: src/arkivo/window.py:274
+#: src/arkivo/window.py:284
 msgid "Extrair para… (Alt+E)"
 msgstr ""
 
-#: src/arkivo/window.py:275
+#: src/arkivo/window.py:286
 msgid "Testar integridade (Alt+T)"
 msgstr ""
 
-#: src/arkivo/window.py:276
+#: src/arkivo/window.py:291
 msgid "Reparar arquivo (Alt+R)"
 msgstr ""
 
-#: src/arkivo/window.py:277
+#: src/arkivo/window.py:293
 msgid "Ver item (Alt+V)"
 msgstr ""
 
-#: src/arkivo/window.py:278
+#: src/arkivo/window.py:294
 msgid "Excluir do arquivo (Del)"
 msgstr ""
 
-#: src/arkivo/window.py:279 src/arkivo/window.py:1426
+#: src/arkivo/window.py:295 src/arkivo/window.py:1498
 msgid "Localizar"
 msgstr ""
 
-#: src/arkivo/window.py:279
+#: src/arkivo/window.py:295
 msgid "Localizar (Ctrl+F)"
 msgstr ""
 
-#: src/arkivo/window.py:280
+#: src/arkivo/window.py:296
 msgid "Assistente (Alt+W)"
 msgstr ""
 
-#: src/arkivo/window.py:281
+#: src/arkivo/window.py:297
 msgid "SFX"
 msgstr ""
 
-#: src/arkivo/window.py:281
+#: src/arkivo/window.py:297
 msgid "Criar SFX (Alt+S)"
 msgstr ""
 
-#: src/arkivo/window.py:342 src/arkivo/window.py:469 src/arkivo/window.py:473
-#: src/arkivo/window.py:619 src/arkivo/window.py:783 src/arkivo/window.py:784
-#: src/arkivo/window.py:785 src/arkivo/window.py:1029
+#: src/arkivo/window.py:358 src/arkivo/window.py:487 src/arkivo/window.py:491
+#: src/arkivo/window.py:639 src/arkivo/window.py:821 src/arkivo/window.py:822
+#: src/arkivo/window.py:823 src/arkivo/window.py:1074
 msgid "Nenhum arquivo aberto"
 msgstr ""
 
-#: src/arkivo/window.py:344 src/arkivo/window.py:345
+#: src/arkivo/window.py:360 src/arkivo/window.py:361
 msgid "Caminho do arquivo aberto"
 msgstr ""
 
-#: src/arkivo/window.py:350
+#: src/arkivo/window.py:366
 msgid "Buscar (Ctrl+F)"
 msgstr ""
 
-#: src/arkivo/window.py:357
+#: src/arkivo/window.py:374
 msgid "Buscar no arquivo compactado"
 msgstr ""
 
-#: src/arkivo/window.py:358
+#: src/arkivo/window.py:375
 msgid "Filtra os itens pelo nome. Esc limpa e fecha a busca."
 msgstr ""
 
-#: src/arkivo/window.py:364
+#: src/arkivo/window.py:381
 msgid "Atualizar (F5)"
 msgstr ""
 
-#: src/arkivo/window.py:366 src/arkivo/window.py:571 src/arkivo/window.py:1428
+#: src/arkivo/window.py:383 src/arkivo/window.py:589 src/arkivo/window.py:1500
 msgid "Atualizar"
 msgstr ""
 
-#: src/arkivo/window.py:366
+#: src/arkivo/window.py:383
 msgid "Recarrega o arquivo aberto (F5)"
 msgstr ""
 
-#: src/arkivo/window.py:371
+#: src/arkivo/window.py:388
 msgid "Subir um nível (Backspace)"
 msgstr ""
 
-#: src/arkivo/window.py:377
+#: src/arkivo/window.py:394
 msgid "Subir um nível"
 msgstr ""
 
-#: src/arkivo/window.py:378
+#: src/arkivo/window.py:395
 msgid "Volta para a pasta anterior dentro do arquivo (Backspace)"
 msgstr ""
 
-#: src/arkivo/window.py:396
+#: src/arkivo/window.py:414
 msgid "Conteúdo do arquivo compactado"
 msgstr ""
 
-#: src/arkivo/window.py:398
+#: src/arkivo/window.py:416
 msgid ""
 "Use as setas para navegar, Enter para abrir, Backspace para subir de pasta e "
 "Ctrl+A para selecionar tudo."
 msgstr ""
 
-#: src/arkivo/window.py:405
+#: src/arkivo/window.py:423
 msgid "Nome"
 msgstr ""
 
-#: src/arkivo/window.py:408
-msgid "Tamanho"
-msgstr ""
-
-#: src/arkivo/window.py:415
-msgid "Compactado"
-msgstr ""
-
-#: src/arkivo/window.py:422
-msgid "Modificado"
-msgstr ""
-
-#: src/arkivo/window.py:429
-msgid "CRC32"
-msgstr ""
-
-#: src/arkivo/window.py:432
-msgid "Método"
-msgstr ""
-
-#: src/arkivo/window.py:471
+#: src/arkivo/window.py:489
 msgid "Arraste um arquivo compactado para esta janela ou use Arquivo → Abrir…"
 msgstr ""
 
-#: src/arkivo/window.py:562
+#: src/arkivo/window.py:580
 msgid "Extrair aqui"
 msgstr ""
 
-#: src/arkivo/window.py:564
+#: src/arkivo/window.py:582
 msgid "Abrir com…"
 msgstr ""
 
-#: src/arkivo/window.py:569
+#: src/arkivo/window.py:587
 msgid "Propriedades"
 msgstr ""
 
-#: src/arkivo/window.py:570 src/arkivo/window.py:1427
+#: src/arkivo/window.py:588 src/arkivo/window.py:1499
 msgid "Selecionar tudo"
 msgstr ""
 
-#: src/arkivo/window.py:639
+#: src/arkivo/window.py:659
 msgid "Progresso da tarefa atual"
 msgstr ""
 
-#: src/arkivo/window.py:654 src/arkivo/window.py:680
+#: src/arkivo/window.py:674 src/arkivo/window.py:700
 msgid "Fila de tarefas"
 msgstr ""
 
-#: src/arkivo/window.py:658
+#: src/arkivo/window.py:678
 msgid "Limpar concluídas"
 msgstr ""
 
-#: src/arkivo/window.py:663
+#: src/arkivo/window.py:683
 msgid "Cancelar todas"
 msgstr ""
 
-#: src/arkivo/window.py:681
+#: src/arkivo/window.py:701
 msgid "Tarefas de extração, criação, teste e manutenção em andamento."
 msgstr ""
 
-#: src/arkivo/window.py:701
+#: src/arkivo/window.py:721
 msgid "Progresso da tarefa"
 msgstr ""
 
-#: src/arkivo/window.py:724 src/arkivo/window.py:726
+#: src/arkivo/window.py:744 src/arkivo/window.py:746
 msgid "Cancelar esta tarefa"
 msgstr ""
 
-#: src/arkivo/window.py:769
+#: src/arkivo/window.py:805
 msgid "arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:769
+#: src/arkivo/window.py:805
 msgid "arquivos"
 msgstr ""
 
-#: src/arkivo/window.py:773
+#: src/arkivo/window.py:809
 msgid "item"
 msgstr ""
 
-#: src/arkivo/window.py:773
+#: src/arkivo/window.py:809
 msgid "itens"
 msgstr ""
 
-#: src/arkivo/window.py:777
+#: src/arkivo/window.py:814
 #, python-brace-format
 msgid "Taxa: {percent:.0%}"
 msgstr ""
 
-#: src/arkivo/window.py:806
+#: src/arkivo/window.py:844
 #, python-brace-format
 msgid "{count} selecionado(s), {size}"
 msgstr ""
 
-#: src/arkivo/window.py:841
+#: src/arkivo/window.py:880
 msgid "Todas as tarefas concluídas"
 msgstr ""
 
-#: src/arkivo/window.py:862
+#: src/arkivo/window.py:901
 msgid "Todas as tarefas canceladas"
 msgstr ""
 
-#: src/arkivo/window.py:884
+#: src/arkivo/window.py:923
 msgid "Abrir arquivo compactado"
 msgstr ""
 
-#: src/arkivo/window.py:889
+#: src/arkivo/window.py:928
 msgid "Arquivos compactados"
 msgstr ""
 
-#: src/arkivo/window.py:895
+#: src/arkivo/window.py:934
 msgid "Todos os arquivos"
 msgstr ""
 
-#: src/arkivo/window.py:959
+#: src/arkivo/window.py:1002
 msgid "Criando…"
 msgstr ""
 
-#: src/arkivo/window.py:976
+#: src/arkivo/window.py:1019
 #, python-brace-format
 msgid "{name} aberto"
 msgstr ""
 
-#: src/arkivo/window.py:1113
+#: src/arkivo/window.py:1160
 msgid "Não foi possível abrir o arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:1115
+#: src/arkivo/window.py:1162
 #, python-brace-format
 msgid "Erro ao abrir: {error}"
 msgstr ""
 
-#: src/arkivo/window.py:1153
+#: src/arkivo/window.py:1215
 msgid "Escolha a pasta de destino"
 msgstr ""
 
-#: src/arkivo/window.py:1233
+#: src/arkivo/window.py:1296
 msgid "Excluir itens do arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:1234
+#: src/arkivo/window.py:1297
 #, python-brace-format
 msgid "Remover {count} item(s) de {name}?"
 msgstr ""
 
-#: src/arkivo/window.py:1254
+#: src/arkivo/window.py:1322
 #, python-brace-format
 msgid "Removendo {count} itens de {name}"
 msgstr ""
 
-#: src/arkivo/window.py:1281 src/arkivo/window.py:1282
+#: src/arkivo/window.py:1351 src/arkivo/window.py:1352
 msgid "Excluindo…"
 msgstr ""
 
-#: src/arkivo/window.py:1334 src/arkivo/window.py:1335
+#: src/arkivo/window.py:1404 src/arkivo/window.py:1405
 msgid "Extraindo…"
 msgstr ""
 
-#: src/arkivo/window.py:1364
+#: src/arkivo/window.py:1434
 msgid "Não foi possível concluir"
 msgstr ""
 
-#: src/arkivo/window.py:1366 src/arkivo/window.py:1431
+#: src/arkivo/window.py:1436 src/arkivo/window.py:1503
 msgid "OK"
 msgstr ""
 
-#: src/arkivo/window.py:1375
+#: src/arkivo/window.py:1446
 #, python-brace-format
 msgid "Ícones {size}"
 msgstr ""
 
-#: src/arkivo/window.py:1375
+#: src/arkivo/window.py:1446
 msgid "grandes"
 msgstr ""
 
-#: src/arkivo/window.py:1375
+#: src/arkivo/window.py:1446
 msgid "pequenos"
 msgstr ""
 
-#: src/arkivo/window.py:1383
+#: src/arkivo/window.py:1455
 msgid "visível"
 msgstr ""
 
-#: src/arkivo/window.py:1383
+#: src/arkivo/window.py:1455
 msgid "oculta"
 msgstr ""
 
-#: src/arkivo/window.py:1384
+#: src/arkivo/window.py:1456
 #, python-brace-format
 msgid "Coluna {name} {state}"
 msgstr ""
 
-#: src/arkivo/window.py:1417
+#: src/arkivo/window.py:1489
 msgid "Abrir arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:1418
+#: src/arkivo/window.py:1490
 msgid "Novo arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:1422
+#: src/arkivo/window.py:1494
 msgid "Adicionar ao arquivo"
 msgstr ""
 
-#: src/arkivo/window.py:1429
+#: src/arkivo/window.py:1501
 msgid "Esta ajuda"
 msgstr ""
 
-#: src/arkivo/window.py:1440
+#: src/arkivo/window.py:1513
 msgid ""
 "Frontend gráfico para rar, unrar e 7z no Linux.\n"
 "Desenvolvido por WerneckLab — https://lab.werneck.dev.br/"

@@ -40,6 +40,21 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-11-13">
+      <description>
+        <p>Melhorias pós-auditoria: diálogos modernizados para Adw.AlertDialog,
+        diálogo de propriedades em duas colunas, correção da remoção de origens,
+        integração com o Nautilus via --destination, empacotamento revisado e
+        mais testes automatizados.</p>
+      </description>
+    </release>
+    <release version="1.1.0" date="2026-10-30">
+      <description>
+        <p>Qualidade: testes de UI headless, performance com 10 mil entradas,
+        acessibilidade, lint e tipagem no CI, suporte a nomes não-UTF-8 e
+        proteção contra zip-slip.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-10-30">
       <description>
         <p>Primeira versão completa: abertura, extração, criação, manutenção,

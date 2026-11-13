@@ -16,15 +16,13 @@ from . import backend  # noqa: E402
 from .i18n import _  # noqa: E402
 
 
-class CommentDialog(Adw.MessageDialog):
+class CommentDialog(Adw.AlertDialog):
     """Diálogo modal para ver/editar comentário de arquivo RAR."""
 
     __gtype_name__ = "CommentDialog"
 
     def __init__(self, parent: Gtk.Window, archive: Path, **kwargs) -> None:
         super().__init__(**kwargs)
-        self.set_transient_for(parent)
-        self.set_modal(True)
         self.set_heading(_("Comentário do arquivo"))
         self.set_body(_("Arquivo: {name}").format(name=archive.name))
 
@@ -139,5 +137,9 @@ class CommentDialog(Adw.MessageDialog):
         else:
             self._status.set_text(_("Comentário salvo"))
             self._status.remove_css_class("error")
-            GLib.timeout_add(800, lambda: self.response("save") or False)
+            GLib.timeout_add(800, self._close_after_success)
+        return GLib.SOURCE_REMOVE
+
+    def _close_after_success(self) -> bool:
+        self.close()
         return GLib.SOURCE_REMOVE

@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -136,6 +137,7 @@ ENGLISH = {
     "Localizar…": "Find…",
     "Método": "Method",
     "Modificado": "Modified",
+    "Marque os itens que deseja remover": "Check the items you want to remove",
     "Módulo SFX": "SFX module",
     "Não foi possível abrir o arquivo": "Could not open the file",
     "Não foi possível concluir": "Could not complete",
@@ -151,6 +153,7 @@ ENGLISH = {
     "Progresso da tarefa": "Task progress",
     "Progresso da tarefa atual": "Current task progress",
     "Propriedades": "Properties",
+    "Propriedades do arquivo": "File properties",
     "Recarregar arquivo (F5)": "Reload archive (F5)",
     "Recarrega o arquivo aberto (F5)": "Reloads the open archive (F5)",
     "Remover selecionado": "Remove selected",
@@ -213,6 +216,7 @@ ENGLISH = {
     "visível": "visible",
     "0 = armazenar, 5 = máximo": "0 = store, 5 = maximum",
     "{count} selecionado(s), {size}": "{count} selected, {size}",
+    "—": "—",
 }
 
 _QUOTED = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*$')
@@ -337,6 +341,10 @@ def main() -> int:
         print("gettext não encontrado (instale o pacote gettext).", file=sys.stderr)
         return 1
 
+    version = tomllib.loads(
+        (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )["project"]["version"]
+
     run(
         [
             "xgettext",
@@ -344,7 +352,7 @@ def main() -> int:
             "--keyword=_",
             "--keyword=N_",
             "--package-name=Arkivo",
-            "--package-version=0.1.0",
+            f"--package-version={version}",
             "--msgid-bugs-address=https://github.com/viniciuswerneck/arkivo/issues",
             "--output=po/arkivo.pot",
             *[str(path.relative_to(ROOT)) for path in SOURCES],
@@ -359,9 +367,12 @@ def main() -> int:
         changed = update_po(po, language, ENGLISH)
         print(f"{po.name}: {changed} entrada(s) atualizada(s)")
 
-    # Compila os .mo para uso em desenvolvimento (po/ é o locale dir do source).
+    # Compila os .mo no layout esperado por i18n.py (po/<lang>/LC_MESSAGES/).
     for po in sorted(PO_DIR.glob("*.po")):
-        run(["msgfmt", "-o", str(po.with_suffix(".mo")), str(po)])
+        language = po.stem
+        target = PO_DIR / language / "LC_MESSAGES" / "arkivo.mo"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        run(["msgfmt", "-o", str(target), str(po)])
 
     return 0
 
