@@ -79,6 +79,47 @@ Clique com o botão direito em arquivos/pastas para:
 ![Menu de contexto Nautilus "Compactar com Arkivo"](assets/manual/nautilus-pack.png)
  _(clique direito → "Compactar com Arkivo")_
 
+### Requisitos
+
+A integração usa as extensões Python do Nautilus. São **duas** coisas
+distintas, e ambas precisam estar presentes:
+
+| Componente | Para que serve | Como verificar |
+| :--- | :--- | :--- |
+| **Runtime** (`libnautilus-python.so`) | O carregador que o Nautilus usa para carregar a extensão `.py` | `ls /usr/lib/*/nautilus/extensions-4/libnautilus-python.so` |
+| **Bindings** (typelib GObject) | As classes `Nautilus.*` usadas pelo código Python | `python3 -c "from gi.repository import Nautilus; print('ok')"` |
+
+> Atenção: `gir1.2-nautilus-4.1` e `python3-nautilus` são **pacotes
+> separados**. Ter as bindings não garante que a extensão carregue — o
+> verificador do instalador exige o runtime.
+
+```bash
+# runtime (o que realmente carrega a extensão)
+ls /usr/lib/*/nautilus/extensions-4/libnautilus-python.so
+
+# bindings
+python3 -c "from gi.repository import Nautilus; print('ok')"
+```
+
+Se faltar, instale conforme a distro:
+
+```bash
+sudo apt-get install python3-nautilus   # Debian/Ubuntu
+sudo dnf install nautilus-python        # Fedora
+sudo pacman -S nautilus-python          # Arch
+sudo zypper install nautilus-python     # openSUSE
+```
+
+Depois de instalar ou atualizar, reinicie o Nautilus para que a extensão seja
+recarregada:
+
+```bash
+nautilus -q
+```
+
+O menu de contexto é construído pelo processo do próprio Nautilus — reiniciar
+apenas o Shell GNOME (Alt+F2, `r`) não recarrega a extensão.
+
 ## Suporte
 
 Problemas e sugestões: https://github.com/viniciuswerneck/arkivo/issues

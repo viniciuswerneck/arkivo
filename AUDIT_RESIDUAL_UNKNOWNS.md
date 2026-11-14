@@ -6,16 +6,17 @@
 **Date:** 2026-11-12  
 **Project Version:** v1.2.0 (Phase 9 concluded)
 
-> **Atualização 2026-11-12 (pós-Fase 9):** os unknowns 1–4 foram resolvidos e
-> verificados. O Unknown 2 revelou um bug real no botão "Remover selecionado"
-> (detecção de checkbox via `get_first_child()` falhava), corrigido com
-> `get_activatable_widget()` e coberto por 4 testes. O Unknown 5 avançou com 9
-> testes da extensão usando bindings simuladas; o carregamento real no Nautilus
-> segue bloqueado por `nautilus-python` ausente. O Unknown 6 foi parcialmente
-> resolvido: `install.sh` validado em `HOME` temporário e `.deb`
-> construído/inspecionado; o build Flatpak não foi executado (falta
-> `flatpak-builder`/SDK), mas o manifesto foi validado estaticamente e teve os
-> backups locais excluídos.
+> **Atualização 2026-11-13 (pós-Fase 10):** o Unknown 5 foi **resolvido** — o
+> bug de compatibilidade da API do Nautilus (a extensão exigia a API 3.0 e
+> desativava-se em silêncio em Nautilus 43+) foi diagnosticado e corrigido, e o
+> carregamento foi validado em runtime real: com `python3-nautilus` instalado, o
+> log do Nautilus 50.2.2 confirma `nautilus_python_load_file: arkivo-nautilus`
+> e o registro de `ArkivoExtension` como `MenuProvider`. A extensão tem 21
+> testes com bindings simuladas. Os unknowns 1–4 seguem resolvidos desde a
+> Fase 9. O Unknown 6 permanece parcialmente resolvido: `install.sh` validado em
+> `HOME` temporário e `.deb` construído/inspecionado; o build Flatpak não foi
+> executado (falta `flatpak-builder`/SDK), mas o manifesto foi validado
+> estaticamente e teve os backups locais excluídos.
 
 ---
 
@@ -146,9 +147,9 @@ This audit identifies and classifies residual unknowns in the Arkivo project —
 
 ### Unknown 5: Nautilus Extension Integration
 
-**Status:** Partially resolved — menu/command logic is covered by 9 tests with mocked Nautilus bindings (`tests/test_nautilus.py`); runtime loading still blocked.
+**Status:** Resolved — menu/command logic covered by 21 tests (`tests/test_nautilus.py`); the API-compatibility bug that kept the extension inert on Nautilus 43+ was found and fixed.
 
-**Evidence:** `data/arkivo-nautilus.py` exists as a reference extension with actions:
+**Evidence:** `data/arkivo-nautilus.py` is a reference extension with actions:
 - "Compactar com Arkivo"
 - "Extrair aqui com Arkivo"
 - "Extrair para… com Arkivo"
@@ -156,9 +157,19 @@ This audit identifies and classifies residual unknowns in the Arkivo project —
 
 The tests validate item construction for archive/non-archive selections, background menu, URL decoding, and the exact CLI flags (`--create --destination`, `--extract-here`, `--extract`).
 
-**Blocker:** The extension depends on `nautilus-python`, which is not installed in the audit environment. No live Nautilus lifecycle test.
+**Root cause found (F10-1):** the extension called `gi.require_version("Nautilus", "3.0")`, but the `nautilus-python` C module fixes the GObject Introspection namespace at `4.0`/`4.1` *before* importing extension `.py` files. The `ValueError` was swallowed by the `except` clause, leaving the extension inert — no context-menu items at all on Nautilus 43+ (Ubuntu 24.04+). Fixed by discovering the available API version (`4.1` → `4.0` → `3.0`) and using variadic provider signatures that accept both `(files)` and `(window, files)`.
 
-**Next Probe:** Install `nautilus-python` and test extension loading; or document that extension is a separate distro package.
+**Verified:** the extension was loaded and its menu/CLI flags validated against the real Nautilus 4.1 typelib (`gir1.2-nautilus-4.1`).
+
+**Runtime validation (F10-1):** `python3-nautilus` was installed in the audit environment and the live Nautilus 50.2.2 debug log (`NAUTILUS_PYTHON_DEBUG=misc`) confirms the extension is loaded and registered:
+
+```
+nautilus_python_load_file: entered filename=arkivo-nautilus
+nautilus_python_object_get_type: entered type=ArkivoExtension
+nautilus-python:Loaded python modules
+```
+
+The context menu ("Extrair aqui com Arkivo", "Extrair para… com Arkivo", "Compactar com Arkivo", "Abrir com Arkivo") is active on archive selections.
 
 ---
 
@@ -180,7 +191,7 @@ The tests validate item construction for archive/non-archive selections, backgro
 | P0 | **Verify "remover selecionado" in create_dialog.py** — trace signal handler, confirm source list cleanup, test create archive after removal. | Confirmation that source list removal works end-to-end; no stale items in archive creation. | ✅ Done — bug fixed, 4 tests |
 | P1 | **Fix deprecation warnings** — replace deprecated Adw/API calls with current equivalents. | Zero deprecation warnings in test output; cleaner CI logs. | ✅ Done |
 | P1 | **Test properties dialog edge cases** — directories, missing metadata, multi-selection. | Properties dialog renders correctly for all entry types; no crashes or missing fields. | ✅ Done — 5 tests |
-| P2 | **Install and test Nautilus extension** — `pip install nautilus-python` + restart Nautilus. | Extension appears in Nautilus right-click menu; all four actions function. | ◐ Partially — 9 mocked tests; live load blocked (`nautilus-python` missing) |
+| P2 | **Install and test Nautilus extension** — install `python3-nautilus` / `nautilus-python` + restart Nautilus. | Extension appears in Nautilus right-click menu; all four actions function. | ✅ Done — 21 mocked tests + live load confirmed in the Nautilus 50.2.2 debug log |
 | P2 | **Run install.sh on clean environment** — verify `.desktop`, MIME, icon, and wrapper script integration. | Fresh installation produces functional Arkivo entry in application menu; file associations work. | ✅ Done (temp `HOME`) |
 | P3 | **Review Flatpak manifest** — ensure `io.github.arkivo.yml` has correct references and permissions. | Flatpak build definitions are valid and complete; no missing assets or permissions. | ✅ Static review + `.deb` built; ⛔ Flatpak build not run |
 
@@ -188,23 +199,26 @@ The tests validate item construction for archive/non-archive selections, backgro
 
 ## 7. Summary
 
-Status after Phase 9 (2026-11-12):
+Status after Phase 10 (2026-11-13):
 
 - **Total unknowns identified:** 6
 - **Contradicted:** 0 (Phase 4 docs synced)
 - **Open:** 0 (deprecations fixed; properties dialog covered by tests)
-- **Blocked:** 0 (Nautilus runtime is now partially resolved)
-- **Partially resolved:** 2 (Nautilus runtime: logic tested with mocks, live load blocked; distribution: `install.sh` + `.deb` verified, Flatpak build not run)
-- **Truthfully resolved:** 4 (docs, source-list removal, deprecations, properties dialog)
+- **Blocked:** 0
+- **Partially resolved:** 1 (distribution: `install.sh` + `.deb` verified, Flatpak build not run)
+- **Truthfully resolved:** 5 (docs, source-list removal, deprecations, properties dialog, Nautilus extension)
 
 Unknown 1 was resolved by syncing `RESUMO_PROJETO.md` with `TAREFAS.md` and
-`CHANGELOG.md` (now Fases 0–9, 61/61). Unknown 2 uncovered a real defect:
+`CHANGELOG.md` (at the time of Phase 10: Fases 0–10, 64/64; since then the
+Fase 11 started and the panel reads 67/87). Unknown 2 uncovered a real defect:
 `_remove_selected()` used `row.get_first_child()` (the prefix `Gtk.Box`), so
 checkbox selection was never detected and the fallback always removed the last
 item. It now uses `get_activatable_widget()` and is covered by
 `CreateArchiveDialogSourceTest` (4 tests). Unknowns 3 and 4 were closed by the
 `Adw.AlertDialog` migration and the `PropertiesDialogTest` suite. Unknown 5
-remains blocked by the missing Nautilus Python bindings. Unknown 6 was advanced
+was **resolved** in Phase 10: the API-compatibility bug that kept the
+extension inert on Nautilus 43+ was diagnosed and fixed, and the loading was
+confirmed in a live Nautilus 50.2.2 debug log. Unknown 6 was advanced
 by validating `install.sh` in a temporary `HOME`, building and inspecting the
 `.deb`, and statically validating the Flatpak manifest, `.desktop`, AppStream
 metadata and translation catalogs.

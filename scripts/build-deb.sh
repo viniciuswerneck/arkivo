@@ -88,7 +88,7 @@ Architecture: $ARCH
 Installed-Size: $INSTALLED_SIZE
 Maintainer: WerneckLab <contato@werneck.dev.br>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-notify-0.7
-Recommends: p7zip-full, unrar-free | unrar
+Recommends: p7zip-full, unrar-free | unrar, python3-nautilus
 Suggests: rar
 Homepage: https://lab.werneck.dev.br/
 Description: frontend gráfico para arquivos RAR, ZIP, 7z e tar

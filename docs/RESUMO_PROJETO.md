@@ -1,6 +1,7 @@
 # Arkivo — Resumo do Projeto
 
-> **Status atual:** v1.2.0 (Fases 0–9 concluídas — 63/63 tarefas = 100%)
+> **Status atual:** v1.2.0 (Fases 0–10 concluídas — 64/64; Fase 11 em curso,
+> 3/9 — 67/87 tarefas no total)
 > **Última atualização:** 2026-11-13
 > **Repositório:** https://github.com/viniciuswerneck/arkivo
 
@@ -78,6 +79,15 @@
 - Correção da integração Nautilus (`--destination`) e validação de instalação limpa
 - Extensão Nautilus coberta por 9 testes com bindings simuladas; remoção de origens corrigida
 - Revisão do empacotamento (`.deb`/Flatpak) e catálogos i18n regenerados
+
+### ✅ Fase 10 — Correções pós-1.2.0 (1/1)
+- Extensão do Nautilus corrigida para a API 4.x (Nautilus 43+): o menu de
+  contexto ficava invisível porque a extensão exigia a API 3.0 e desativava-se
+  em silêncio; agora a versão é descoberta automaticamente (4.1 → 4.0 → 3.0)
+- `install.sh` detecta as bindings nas três APIs e instala o pacote correto
+  por distro (`python3-nautilus` / `nautilus-python`), com `sudo` quando preciso
+- Validado em runtime real: log do Nautilus 50.2.2 confirma o carregamento da
+  extensão e o menu "Extrair aqui com Arkivo" ativo
 
 ---
 
@@ -193,20 +203,25 @@ arkivo/
 
 ## Próximos Passos (Roadmap)
 
-Todas as fases planejadas foram concluídas. Trabalho futuro é organizado no
-[`TAREFAS.md`](../TAREFAS.md) — seção **Backlog** — e nas melhorias P0–P3
-registradas na auditoria de incógnitas residuais.
+As Fases 0–10 estão concluídas e a Fase 11 começou (3/9 tarefas). O trabalho
+futuro está organizado no [`TAREFAS.md`](../TAREFAS.md) — seções **Fase 11 a
+15** — e no plano priorizado
+[`docs/PLANO_MELHORIAS.md`](PLANO_MELHORIAS.md).
 
 ### Curto Prazo (melhorias de qualidade)
 - ✅ Remover avisos de depreciação da Adw/GTK (migrar `Adw.MessageDialog` → `Adw.AlertDialog`; `Adw.ActionRow.set_icon_name` → `add_prefix`)
 - ✅ Cobertura de teste do diálogo de propriedades (2 colunas)
-- ✅ Validar instalação limpa (`install.sh`); falta testar a extensão Nautilus em runtime (requer `nautilus-python`) e empacotamento Flatpak em sistema limpo
+- ✅ Validar instalação limpa (`install.sh`) e a extensão Nautilus em runtime real (`python3-nautilus` instalado, log do Nautilus 50.2.2 confirmando o carregamento); falta o empacotamento Flatpak em sistema limpo
 
 ### Médio Prazo
 - Expor filtros para `.iso`, `.cab`, `.lzh` (já funcionam via `7z`)
 - Comparador de dois arquivos compactados
 - Assistente de backup recorrente
 - Integração com Dolphin/Thunar
+
+> O plano completo e priorizado de melhorias — com o diagnóstico verificado no
+> código e as Fases 11 a 15 — está em
+> [`docs/PLANO_MELHORIAS.md`](PLANO_MELHORIAS.md).
 
 ---
 

@@ -211,18 +211,25 @@ arkivo/
 | **1** | Paridade visual WinRAR | ✅ 8/8 |
 | **2** | Criar arquivos pela UI | ✅ 6/6 |
 | **3** | Seleção & extração parcial | ✅ 5/5 |
-| **4** | Fila de tarefas & cancelamento | 🔄 2/6 |
-| **5** | Manutenção (testar, reparar, comentários, SFX) | ⏳ 0/5 |
-| **6** | Integração desktop (ícone SVG, Nautilus, i18n) | ⏳ 0/6 |
-| **7** | Empacotamento (Flatpak, AppImage, CI) | ⏳ 0/5 |
-| **8** | Qualidade (testes UI, a11y, lint, manual) | ⏳ 0/7 |
+| **4** | Fila de tarefas & cancelamento | ✅ 6/6 |
+| **5** | Manutenção (testar, reparar, comentários, SFX) | ✅ 5/5 |
+| **6** | Integração desktop (ícone SVG, Nautilus, i18n) | ✅ 6/6 |
+| **7** | Empacotamento (Flatpak, AppImage, CI) | ✅ 5/5 |
+| **8** | Qualidade (testes UI, a11y, lint, manual) | ✅ 7/7 |
+| **9** | Melhorias pós-auditoria | ✅ 8/8 |
+| **10** | Correções pós-1.2.0 (Nautilus API 4.x) | ✅ 1/1 |
+| **11** | Robustez do núcleo (instalador, thread da UI, senha) | ✅ 3/9 |
+| **12** | Arquitetura e dívida técnica (`window.py`, preferências, i18n) | 📋 0/7 |
+| **13** | Testes e CI (cobertura, instalador, caminho RAR) | 📋 0/7 |
 
-**Próximos passos imediatos:**
-- [ ] **F4-3** Persistir histórico da fila (`~/.local/state/arkivo/tarefas.json`)
-- [ ] **F4-6** Notificação do sistema (`notify-send` / `libnotify`)
-- [ ] **Fase 5** `rar t` (testar), `rar r` (reparar), comentários, add/remove em RAR, SFX
+**Próximos passos:**
+- [ ] Fase 11 — [plano completo e diagnóstico verificado](docs/PLANO_MELHORIAS.md)
+- [ ] Expor filtros para `.iso`, `.cab`, `.lzh` (já funcionam via `7z`)
+- [ ] Comparador de dois arquivos compactados
+- [ ] Assistente de backup recorrente
+- [ ] Integração com Dolphin/Thunar
 
-Ver [`TAREFAS.md`](TAREFAS.md) para lista completa e [`docs/PLANO_DE_ACAO.md`](docs/PLANO_DE_ACAO.md) para visão estratégica.
+Ver [`TAREFAS.md`](TAREFAS.md) para lista completa e [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) para o plano de melhorias.
 
 ---
 

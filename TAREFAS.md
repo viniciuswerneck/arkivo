@@ -33,7 +33,11 @@ Regras:
 | 7 | Empacotamento e distribuição | 5 | **5** |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
-| **Total** | | **63** | **63 (100%)** |
+| 10 | Correções pós-1.2.0 | 1 | **1** |
+| 11 | Robustez do núcleo (P0) | 9 | **3** |
+| 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
+| 13 | Testes e CI (P1) | 7 | 0 |
+| **Total** | | **87** | **67 (77%)** |
 
 ---
 
@@ -179,14 +183,151 @@ Regras:
 
 ---
 
-## Backlog (sem prioridade definida)
+## Fase 10 — Correções pós-1.2.0
 
-- Suporte explícito a `.iso`, `.cab`, `.lzh` via 7z (já funciona, falta expor filtros)
-- Comparar dois arquivos compactados
-- Assistente de backup recorrente (agendar `rar a`)
-- Integração com Dolphin/Thunar além do Nautilus
-- Modo "benchmark" de compressão (comparar níveis e tempo)
-- Temas de ícones alternativos para a toolbar
+- [x] **F10-1** Corrigir a extensão do Nautilus para a API 4.x (Nautilus 43+)
+  - Aceite: a extensão carrega com `Nautilus 4.x` **e** `3.x`; o menu de contexto
+    mostra "Extrair aqui com Arkivo"; `install.sh` instala o pacote correto
+    (`python3-nautilus` no Debian/Ubuntu, `nautilus-python` no Fedora/Arch).
+  - ✅ Diagnóstico: `gi.require_version("Nautilus", "3.0")` levantava `ValueError`
+    porque o módulo C do `nautilus-python` já fixa o namespace em 4.0/4.1 antes
+    de carregar o `.py` — a extensão caía no fallback inerte.
+  - ✅ Versão da API descoberta automaticamente (4.1 → 4.0 → 3.0); assinaturas
+    dos providers aceitam `(files)` e `(window, files)`.
+  - ✅ `install.sh` detecta 4.1/4.0/3.0 e instala o pacote correto por distro,
+    com `sudo` quando necessário.
+  - ✅ 12 testes de regressão; menu e flags de CLI validados com as bindings
+    reais do Nautilus 4.1.
+  - ✅ **Validado em runtime real**: `python3-nautilus` instalado, log do
+    Nautilus 50.2.2 confirmando `nautilus_python_load_file: arkivo-nautilus`
+    e `nautilus_python_object_get_type: ArkivoExtension` — o menu de contexto
+    com "Extrair aqui com Arkivo" está ativo.
+
+---
+
+## Fase 11 — Robustez do núcleo (P0)
+
+> Especificação completa em [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §3.
+> Defeitos e riscos verificados no código; nenhum item aqui é especulativo.
+
+- [x] **F11-1** Detectar o runtime do Nautilus, não apenas o typelib
+  - Aceite: com o typelib presente mas sem `libnautilus-python.so`, o
+    instalador avisa e oferece o pacote correto; com o runtime presente, não avisa
+  - ✅ O instalador agora procura o carregador Python do Nautilus
+    (`libnautilus-python.so`) nos diretórios de extensão, com o gerenciador de
+    pacotes como segunda fonte de verdade. O typelib sozinho **não** basta —
+    `gir1.2-nautilus-4.1` e `python3-nautilus` são pacotes separados.
+  - ✅ Coberto por `tests/test_install_script.py` (execução real do instalador)
+- [x] **F11-2** `--no-prompt` não pode abortar a instalação
+  - Aceite: `install.sh --no-prompt` em `HOME` temporário termina com código 0
+    e imprime "Instalação concluída!", mesmo sem as bindings presentes
+  - ✅ A opção é lida **antes** de qualquer pergunta e todo `read` é tolerante
+    a EOF (`read ... || REPLY=n`). Antes, `install.sh --no-prompt` terminava
+    com **código 1** no meio da instalação quando as bindings faltavam.
+- [x] **F11-3** Privilégios (root/sudo/doas) e detecção de distro por `/etc/os-release`
+  - Aceite: teste por família (Debian/Ubuntu, Fedora, Arch, openSUSE) confirma
+    pacote e auxiliar de privilégio; sem auxiliar, nenhuma tentativa privilegiada
+  - ✅ A distro vem de `ID`/`ID_LIKE` (com a detecção por comando como
+    reserva); root, `sudo` e `doas` são suportados e, sem auxiliar, o
+    instalador apenas instrui o usuário a executar o comando **como root**
+    em vez de tentar o comando privilegiado (que falharia com "permissão
+    negada").
+  - ✅ A entrada do menu de aplicativos usa o caminho absoluto do wrapper
+    (`Exec=<dir>/arkivo %F`) e a entrada legada `arkivo.desktop` é removida,
+    evitando que o `TryExec` esconda o item ou que a atualização duplique a
+    entrada.
+  - ✅ A extensão do Nautilus resolve o executável em qualquer instalação:
+    por usuário (`~/.local/bin`), pelo `PATH` (onde o `.deb` instala
+    `/usr/bin/arkivo`) ou, em último caso, pelo módulo Python.
+- [ ] **F11-4** A extensão não pode mais falhar em silêncio
+  - Aceite: aviso via `logging` no caminho de fallback, honrando
+    `NAUTILUS_PYTHON_DEBUG`; o módulo ainda importa
+- [ ] **F11-5** Abrir e recarregar arquivo sem travar a UI
+  - Aceite: `list_entries`/`extract` nunca rodam na thread do GTK; com backend
+    lento simulado, `load_archive` retorna imediatamente e a lista é preenchida
+    quando a thread termina
+- [ ] **F11-6** Abrir arquivo protegido (pedido de senha)
+  - Aceite: arquivo cifrado pede a senha, lista com a senha correta, falha de
+    forma clara com a errada; a senha fica só na sessão
+- [ ] **F11-7** Senha fora da linha de comando
+  - Aceite: durante extração de arquivo cifrado, `ps` não contém a senha
+- [ ] **F11-8** Cancelamento robusto
+  - Aceite: cancelar um `7z x` longo encerra o processo dentro do período de
+    carência, marca a tarefa como cancelada e inicia a próxima
+- [ ] **F11-9** CLI: todos os arquivos e opções inválidas
+  - Aceite: `arkivo --extract-here a.zip b.zip` extrai os dois uma vez cada;
+    opção inválida imprime o uso e sai com código ≠ 0
+
+---
+
+## Fase 12 — Arquitetura e dívida técnica (P1)
+
+> Especificação completa em [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §4.
+> Depende da Fase 11 concluída (não refatorar um arquivo que ainda trava a UI).
+
+- [ ] **F12-1** Dividir `window.py` em módulos com responsabilidade única
+  - Aceite: `window.py` ≤ 600 linhas, nenhum módulo novo > 400; todos os
+    testes existentes passam sem alteração; cada módulo novo tem teste próprio
+- [ ] **F12-2** Acabar com o uso de API privada do backend
+  - Aceite: nenhuma chamada a `_run`/parseadores privados fora de `backend.py`;
+    existe API pública `test_archive` com teste
+- [ ] **F12-3** `TaskQueue`: implementar de verdade a concorrência
+  - Aceite: 3 tarefas com limite 2 rodam 2 em paralelo; cancelar uma não
+    afeta as outras; o histórico JSON continua válido
+- [ ] **F12-4** Resolver as ferramentas uma vez por sessão
+  - Aceite: `shutil.which` no máximo uma vez por ferramenta por sessão
+    (teste com contador); o aviso de ferramenta ausente continua correto
+- [ ] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
+  - Aceite: config corrompido não derruba o app; config antigo é migrado;
+    renomear uma coluna na tradução não perde a preferência
+- [ ] **F12-6** Fazer o idioma realmente mudar
+  - Aceite: um teste troca o idioma em tempo de execução e verifica que uma
+    string já importada por outro módulo passa a ser traduzida — ou a API morta
+    é removida e não resta chamador
+- [ ] **F12-7** Diálogo de Preferências
+  - Aceite: abre pelo menu, persiste entre execuções e a janela reflete a
+    mudança sem reiniciar
+
+---
+
+## Fase 13 — Testes e CI (P1)
+
+> Especificação completa em [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §5.
+
+- [ ] **F13-1** Testes unitários da fila de tarefas
+  - Aceite: `tests/test_task_queue.py` cobre ordem, cancelamento, sinalização,
+    histórico e concorrência — sem depender de GTK
+- [ ] **F13-2** Testes de preferências e de i18n
+  - Aceite: `tests/test_prefs.py` e `tests/test_i18n.py` existem; a suíte falha
+    se a atomicidade ou a migração forem quebradas
+- [ ] **F13-3** Testes headless dos diálogos de manutenção
+  - Aceite: SFX, reparo e comentário têm cobertura automatizada
+- [ ] **F13-4** Cobertura medida, com piso
+  - Aceite: o CI mede a cobertura e falha abaixo do piso definido (proposta: 70%)
+- [ ] **F13-5** Testes comportamentais do instalador
+  - Aceite: trocar os pacotes Debian/Fedora de lugar no script **quebra** o
+    teste; casos `--no-prompt`, "sem auxiliar" e "typelib presente / runtime
+    ausente" cobertos
+- [ ] **F13-6** CI mais próximo do usuário real
+  - Aceite: o CI instala o `.deb` gerado num contêiner e executa o app;
+    valida o manifesto Flatpak; roda `install.sh --no-prompt` em HOME limpo
+- [ ] **F13-7** Cobrir o caminho RAR sem redistribuir `rar`
+  - Aceite: o log do CI mostra os testes de leitura RAR **executando**, não pulados
+
+---
+
+## Backlog (repriorizado — ver `docs/PLANO_MELHORIAS.md` §8)
+
+- [ ] Suporte explícito a `.iso`, `.cab`, `.lzh` via 7z (já funciona, falta expor filtros) → **F14-3**
+- [ ] Comparar dois arquivos compactados → **F14-5**
+- [ ] Assistente de backup recorrente (agendar `rar a`) → **F14-4**
+- [ ] Integração com Dolphin/Thunar além do Nautilus → **F14-8**
+- [ ] Modo "benchmark" de compressão (comparar níveis e tempo) → **F14-6**
+- [ ] Temas de ícones alternativos para a toolbar → **F14-1**
+
+> Fases 14 (UX e produto) e 15 (distribuição e docs) estão especificadas em
+> [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §6 e §7, fora da
+> primeira entrega.
 
 ## Registro de progresso
 
@@ -206,3 +347,6 @@ Regras:
 || 2026-10-30 | 1.1.0 | **Fase 7 concluída (5/5)**: `.gitattributes`, `LICENSE` (GPL-3.0), manifesto Flatpak `io.github.arkivo.yml`, script de release `.deb` (`scripts/build-deb.sh`) e CI GitHub Actions (lint + testes + smoke em Xvfb + build `.deb`). |
 | 2026-11-12 | 1.1.0 | **Fase 8 concluída (7/7)**: testes de UI headless, performance 10k+, acessibilidade, `ruff`/`mypy`, UTF-8, manual do usuário e anti zip-slip. |
 | 2026-11-13 | 1.2.0 | **Fase 9 concluída (8/8)**: docs sincronizados, migração para `Adw.AlertDialog`, remoção de depreciações, testes do diálogo de propriedades, correção da CLI/Nautilus, validação de instalação limpa, correção da remoção de origens e revisão do empacotamento. |
+| 2026-11-13 | — | **Fase 10 (1/1)**: extensão do Nautilus corrigida para a API 4.x — o menu de contexto ("Extrair aqui com Arkivo") ficava invisível em Nautilus 43+ porque a extensão exigia a API 3.0 e desativava-se em silêncio; `install.sh` passou a detectar e instalar o pacote correto por distro. |
+| 2026-11-13 | — | **Fases 11–13 criadas (23 tarefas, planejadas)**: `docs/PLANO_MELHORIAS.md` registra o diagnóstico verificado no código e o plano de melhorias — robustez do núcleo (instalador, thread da UI, senha, cancelamento, CLI), arquitetura (`window.py` de 1518 linhas, preferências, i18n) e cobertura de testes/CI. Nenhuma implementação acompanha esta entrada. |
+| 2026-11-13 | — | **F11-1, F11-2 e F11-3 concluídas (3/9 da Fase 11)**: o instalador passou a detectar o runtime do Nautilus (`libnautilus-python.so`) em vez de apenas o typelib, deixou de abortar em modo `--no-prompt` (antes terminava com código 1) e passou a escolher o pacote pela distro e o auxiliar de privilégio (`sudo`/`doas`) corretamente. 24 novos testes comportamentais em `tests/test_install_script.py` executam o instalador de verdade em um ambiente hermético. |

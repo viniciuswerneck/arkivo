@@ -86,6 +86,25 @@ Licença, git, Flatpak/AppImage, CI.
 Testes de UI, performance, acessibilidade, lint/tipos, manual.
 **DoD:** CI verde com testes de backend + UI e `ruff`/`mypy` sem erros.
 
+### Fases 9 a 13 — Pós-1.2.0
+
+As Fases 0–8 foram concluídas. A Fase 9 (melhorias pós-auditoria), a Fase 10
+(correção da extensão do Nautilus) e as Fases 11–13 (robustez do núcleo,
+arquitetura/dívida técnica e testes/CI) estão detalhadas em
+[`TAREFAS.md`](../TAREFAS.md) e no
+[`PLANO_MELHORIAS.md`](PLANO_MELHORIAS.md).
+
+O plano de melhorias registra um diagnóstico verificado no código e prioriza
+cinco fases: **11** (robustez do núcleo), **12** (arquitetura e dívida
+técnica), **13** (testes e CI), **14** (UX e produto) e **15** (distribuição
+e docs). A ordem é obrigatória: refatorar antes de parar a UI de travar é
+trabalho jogado fora.
+
+**DoD das Fases 11–13:** o app instala sem abortar, não trava ao abrir
+arquivos, lida com senha e cancelamento, `window.py` deixa de ser um
+monólito, e o que antes era testado por busca de texto passa a ser testado por
+comportamento.
+
 ## 6. Decisões (ADRs resumidos)
 
 | ID | Decisão | Motivo |
