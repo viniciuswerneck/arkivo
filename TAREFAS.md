@@ -2,7 +2,7 @@
 
 > **Fonte da verdade do progresso.** Toda tarefa concluída deve ser marcada aqui
 > **na mesma alteração** que a implementa, junto com o `CHANGELOG.md`.
-> Última atualização: **2026-11-13** · versão atual: **v1.2.0**
+> Última atualização: **2026-11-14** · versão atual: **v1.2.1**
 
 ## Como marcar
 
@@ -350,3 +350,4 @@ Regras:
 | 2026-11-13 | — | **Fase 10 (1/1)**: extensão do Nautilus corrigida para a API 4.x — o menu de contexto ("Extrair aqui com Arkivo") ficava invisível em Nautilus 43+ porque a extensão exigia a API 3.0 e desativava-se em silêncio; `install.sh` passou a detectar e instalar o pacote correto por distro. |
 | 2026-11-13 | — | **Fases 11–13 criadas (23 tarefas, planejadas)**: `docs/PLANO_MELHORIAS.md` registra o diagnóstico verificado no código e o plano de melhorias — robustez do núcleo (instalador, thread da UI, senha, cancelamento, CLI), arquitetura (`window.py` de 1518 linhas, preferências, i18n) e cobertura de testes/CI. Nenhuma implementação acompanha esta entrada. |
 | 2026-11-13 | — | **F11-1, F11-2 e F11-3 concluídas (3/9 da Fase 11)**: o instalador passou a detectar o runtime do Nautilus (`libnautilus-python.so`) em vez de apenas o typelib, deixou de abortar em modo `--no-prompt` (antes terminava com código 1) e passou a escolher o pacote pela distro e o auxiliar de privilégio (`sudo`/`doas`) corretamente. 24 novos testes comportamentais em `tests/test_install_script.py` executam o instalador de verdade em um ambiente hermético. |
+| 2026-11-14 | 1.2.1 | **Release de correções**: publica as Fases 10 e 11 (F11-1–F11-3) — extensão do Nautilus no menu de contexto, instalador robusto (runtime, `--no-prompt`, distro e privilégio), `.desktop` com caminho absoluto e launcher do `.deb`. 90 testes, `ruff` e `mypy` limpos; pacote `.deb` anexado ao release. |

@@ -1,6 +1,6 @@
 # Plano de Melhorias do Arkivo
 
-> **Data:** 2026-11-13 · **Versão do projeto:** 1.2.0 (Fases 0–10 concluídas —
+> **Data:** 2026-11-13 · **Versão do projeto:** 1.2.1 (Fases 0–10 concluídas —
 > 64/64; a Fase 11 já começou, com F11-1, F11-2 e F11-3 implementadas)
 > **Escopo deste documento:** planejamento.
 > **Estado:** as três primeiras tarefas da Fase 11 (F11-1, F11-2 e F11-3 —

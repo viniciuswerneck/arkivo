@@ -40,6 +40,14 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.1" date="2026-11-14">
+      <description>
+        <p>Correções de robustez no instalador (detecção do runtime do Nautilus,
+        modo --no-prompt, distro por ID/ID_LIKE e privilégio sudo/doas) e na
+        extensão do Nautilus (busca do executável em instalações de sistema e
+        fallback restrito do menu), além de mais testes e documentação.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-11-13">
       <description>
         <p>Melhorias pós-auditoria: diálogos modernizados para Adw.AlertDialog,

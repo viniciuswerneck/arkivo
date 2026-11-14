@@ -14,6 +14,17 @@ _(captura de tela da janela principal com um arquivo RAR aberto e itens listados
 
 Execute `./install.sh` (não requer root). O Arkivo será instalado em
 `~/.local/bin/arkivo` e integrado ao menu de aplicações e ao Nautilus.
+Para instalar sem perguntas (scripts, CI), use `./install.sh --no-prompt`.
+
+Alternativamente, gere e instale o pacote `.deb`:
+
+```bash
+./scripts/build-deb.sh
+sudo apt install ./dist/arkivo_1.2.1_all.deb
+```
+
+O `.deb` instala em `/usr` e recomenda `python3-nautilus`, necessário para a
+integração com o gerenciador de arquivos.
 
 ![Dialog de instalação](assets/manual/install-dialog.png)
 _(captura de tela do assistente de instalação)_

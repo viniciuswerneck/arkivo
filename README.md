@@ -9,7 +9,7 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 [![Python: ≥3.11](https://img.shields.io/badge/Python-3.11+-blue.svg)](https://python.org)
 [![GTK: 4](https://img.shields.io/badge/GTK-4-green.svg)](https://gtk.org)
 [![libadwaita: 1](https://img.shields.io/badge/libadwaita-1-orange.svg)](https://gnome.pages.gitlab.gnome.org/libadwaita/)
-[![Status: v0.6.0](https://img.shields.io/badge/Status-v0.6.0--alpha-yellow.svg)](TAREFAS.md)
+[![Status: v1.2.1](https://img.shields.io/badge/Status-v1.2.1-brightgreen.svg)](CHANGELOG.md)
 [![Repo: GitHub](https://img.shields.io/badge/Repo-GitHub-black.svg)](https://github.com/viniciuswerneck/arkivo)
 
 **Desenvolvido por [WerneckLab](https://lab.werneck.dev.br/)**
@@ -44,7 +44,9 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
 | ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
 | 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
-| 📋 **Fila de tarefas** | 🔄 | Extração em fila, painel retrátil, cancelar individual/todas, progresso por tarefa |
+| 📋 **Fila de tarefas** | ✅ | Extração e criação em fila, painel retrátil, cancelar individual/todas, progresso por tarefa, histórico |
+| 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para… e compactar (extensão detecta a API 3.x/4.x) |
+| 🖥 **Instalação** | ✅ | `install.sh` por usuário (`~/.local`) e pacote `.deb`; detecta runtime do Nautilus e instala dependências por distro |
 
 ---
 
@@ -89,9 +91,20 @@ cd arkivo
 ./install.sh
 ```
 
-Instala em `~/.local/bin/arkivo`, ícones no tema hicolor, `.desktop` em `~/.local/share/applications`, associações MIME (`.rar`, `.zip`, `.7z`, `.tar.*`).
+Instala em `~/.local/bin/arkivo`, ícones no tema hicolor, `.desktop` em `~/.local/share/applications`, associações MIME (`.rar`, `.zip`, `.7z`, `.tar.*`) e a extensão do Nautilus em `~/.local/share/nautilus-python/extensions`. O script confere o **runtime** do Nautilus (`libnautilus-python.so`, não apenas o typelib) e oferece instalar as dependências com `sudo`/`doas` conforme a distro (`ID`/`ID_LIKE` de `/etc/os-release`).
 
-### Opção 2 — Rodar direto do source (desenvolvimento)
+Use `./install.sh --no-prompt` para instalar sem perguntas (útil em scripts). Depois de instalar, reinicie o Nautilus para carregar a extensão: `nautilus -q`.
+
+### Opção 2 — Pacote `.deb`
+
+```bash
+./scripts/build-deb.sh                  # gera dist/arkivo_<versão>_all.deb
+sudo apt install ./dist/arkivo_1.2.1_all.deb
+```
+
+O `.deb` instala em `/usr` (wrapper em `/usr/bin/arkivo`) e recomenda `python3-nautilus` para a integração com o gerenciador de arquivos.
+
+### Opção 3 — Rodar direto do source (desenvolvimento)
 
 ```bash
 git clone https://github.com/viniciuswerneck/arkivo.git
@@ -100,7 +113,7 @@ cd arkivo
 ./run.sh arquivo.rar        # abre já com um arquivo
 ```
 
-### Opção 3 — Flatpak / AppImage *(em breve)*
+### Opção 4 — Flatpak / AppImage *(em breve)*
 
 ---
 
@@ -151,12 +164,14 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 xvfb-run -a ./run.sh
 ```
 
-**O que é testado:**
-- ✅ Criação RAR → listagem → extração (round-trip)
-- ✅ RAR com senha (criar, listar, extrair)
-- ✅ Criação ZIP via 7z → listagem
-- ✅ Extração parcial (seleção de membros)
-- ✅ Formatação de tamanhos
+**O que é testado** (90 testes):
+- ✅ Criação RAR → listagem → extração (round-trip) e RAR com senha
+- ✅ Criação ZIP via 7z → listagem, extração parcial e proteção contra zip-slip
+- ✅ Interface headless (GTK em Xvfb) e performance com 10 mil entradas
+- ✅ CLI (`--create`, `--extract`, `--extract-here`, `--destination`)
+- ✅ Extensão do Nautilus: API 3.x/4.x, resolução do executável e menu de contexto
+- ✅ `install.sh` executado de verdade em ambiente hermético: pacote por distro, privilégio (`sudo`/`doas`) e `--no-prompt`
+- ✅ Formatação de tamanhos e caminhos longos/não-UTF-8
 
 ---
 
@@ -166,24 +181,33 @@ xvfb-run -a ./run.sh
 arkivo/
 ├── .gitignore
 ├── AGENTS.md                 # Instruções para agentes de IA
+├── AUDIT_RESIDUAL_UNKNOWNS.md # Incógnitas residuais da auditoria
 ├── CHANGELOG.md              # Histórico de versões
 ├── CONTRIBUTING.md           # Guia de contribuição
+├── PLANO_INTEGRACAO_NAUTILUS.md # Plano da integração com o Nautilus
 ├── LICENSE                   # GPL-3.0-or-later
 ├── README.md                 # Este arquivo
 ├── SECURITY.md               # Modelo de segurança
 ├── TAREFAS.md                # Lista única de tarefas + progresso
 ├── arkivo.desktop            # Entrada de menu / associações MIME
+├── arkivo-wrapper            # Wrapper usado pelo pacote .deb
 ├── config.schema.json        # Schema de preferências
 ├── icone.png                 # Ícone 652×671 (origem dos tamanhos 16–512px)
 ├── splash.jpeg               # Splash 1408×768
-├── install.sh                # Instalação local (~/.local)
-├── pyproject.toml            # Configuração setuptools
+├── install.sh                # Instalação local (~/.local) e dependências
+├── pyproject.toml            # Configuração setuptools + versão do projeto
 ├── run.sh                    # Launcher direto do source
+├── data/                     # Ícones, MIME, metainfo e extensão do Nautilus
 ├── docs/
 │   ├── ARQUITETURA.md        # Camadas, API, concorrência, decisões
 │   ├── DESIGN.md             # Especificação visual (paridade WinRAR)
+│   ├── MANUAL.md             # Manual do usuário
 │   ├── PLANO_DE_ACAO.md      # Visão, fases, riscos, ADRs
+│   ├── PLANO_MELHORIAS.md    # Diagnóstico e plano das Fases 11–15
 │   └── RESUMO_PROJETO.md     # Resumo executivo completo
+├── packaging/                # Metadados de empacotamento
+├── po/                       # Traduções (pt-BR, en)
+├── scripts/                  # build-deb.sh, update_po.py
 ├── src/arkivo/
 │   ├── __init__.py
 │   ├── __main__.py
@@ -192,11 +216,17 @@ arkivo/
 │   ├── backend.py            # subprocess rar/unrar/7z (SEM GTK)
 │   ├── items.py              # EntryItem (GObject para ColumnView)
 │   ├── prefs.py              # Persistência JSON (~/.config/arkivo)
-│   ├── create_dialog.py      # Diálogo "Novo arquivo" (Adw.MessageDialog)
+│   ├── create_dialog.py      # Diálogo "Novo arquivo" (Adw.AlertDialog)
 │   ├── task_queue.py         # Task + TaskQueue (GObject, fila sequencial)
 │   └── splash.py             # Splash screen
 └── tests/
-    └── test_backend.py       # Testes de integração (RAR, senha, ZIP)
+    ├── test_backend.py       # Integração com arquivos reais (RAR, senha, ZIP)
+    ├── test_cli.py           # Linha de comando
+    ├── test_install_script.py # install.sh em ambiente hermético
+    ├── test_nautilus.py      # Extensão do Nautilus (API 3.x/4.x)
+    ├── test_paths.py         # Caminhos longos / não-UTF-8
+    ├── test_security.py      # Zip-slip e validações
+    └── test_ui.py            # UI headless (Xvfb) e performance
 ```
 
 **Princípio chave:** `backend.py` **não importa GTK** — permite testes sem display e reuso futuro por CLI.

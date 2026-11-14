@@ -1,8 +1,8 @@
 # Arkivo — Resumo do Projeto
 
-> **Status atual:** v1.2.0 (Fases 0–10 concluídas — 64/64; Fase 11 em curso,
+> **Status atual:** v1.2.1 (Fases 0–10 concluídas — 64/64; Fase 11 em curso,
 > 3/9 — 67/87 tarefas no total)
-> **Última atualização:** 2026-11-13
+> **Última atualização:** 2026-11-14
 > **Repositório:** https://github.com/viniciuswerneck/arkivo
 
 ---
