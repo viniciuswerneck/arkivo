@@ -6,6 +6,7 @@ testada e reutilizada por uma futura CLI.
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import os
 import queue
@@ -93,6 +94,18 @@ def _write_password(password: str | None, switch: str = "-p") -> tuple[list[str]
     if not password:
         return [], None
     return [switch], _password_line(password)
+
+
+def _sevenzip_write_password(password: str | None) -> tuple[list[str], str | None]:
+    """Como :func:`_write_password`, para ``7z a``.
+
+    Ao atualizar um 7z com nomes criptografados, o ``7z a -p`` pede a senha
+    duas vezes (abrir o existente e cifrar os novos); com uma linha só, ele
+    falhava ao criar com vários itens ou ao adicionar. A linha a mais é
+    ignorada quando ele pergunta uma vez só.
+    """
+    secret, stdin_text = _write_password(password)
+    return secret, stdin_text * 2 if stdin_text else None
 
 
 def _password_line(password: str) -> str:
@@ -365,6 +378,26 @@ def default_extract_dir(archive: str | os.PathLike[str]) -> Path:
     return path.with_name(f"{name}_extraido")
 
 
+def with_implied_dirs(entries: Sequence[Entry]) -> list[Entry]:
+    """Acrescenta as pastas que só existem no caminho dos itens.
+
+    Muitos ZIPs (e tars) guardam ``pasta/a.txt`` sem uma entrada ``pasta``;
+    sem isto a pasta não aparecia na janela. Os binários aceitam o nome dessas
+    pastas para extrair, testar e excluir, como se a entrada existisse.
+    """
+    known = {e.name.rstrip("/") for e in entries}
+    implied: dict[str, None] = {}
+    for entry in entries:
+        parts = entry.name.rstrip("/").split("/")[:-1]
+        for depth in range(1, len(parts) + 1):
+            folder = "/".join(parts[:depth])
+            if folder and folder not in known:
+                implied[folder] = None
+    if not implied:
+        return list(entries)
+    return [*entries, *(Entry(name=name, size=0, is_dir=True) for name in implied)]
+
+
 def _without_trailing_slash(members: Sequence[str]) -> list[str]:
     """Nomes internos sem a barra final de pasta (rar/unrar a interpretam mal)."""
     names = [m.rstrip("/\\") for m in members]
@@ -573,7 +606,7 @@ def _create_command(
     if not tools.sevenzip:
         raise ArchiveError("O binário '7z' não está instalado.")
     switches = ["a", "-y", f"-mx{level}"]
-    secret, stdin_text = _write_password(password)
+    secret, stdin_text = _sevenzip_write_password(password)
     switches += secret
     if password and encrypt_names:
         switches.append("-mhe=on")
@@ -1316,7 +1349,7 @@ def add_to_archive(
 
     if not tools.sevenzip:
         raise ArchiveError("O binário '7z' não está instalado.")
-    secret, stdin_text = _write_password(password)
+    secret, stdin_text = _sevenzip_write_password(password)
     switches = [tools.sevenzip, "a", "-y", *secret]
 
     if not inner:
@@ -1345,32 +1378,95 @@ def add_to_archive(
         _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(stage), stdin_text=stdin_text)
 
 
+# Formatos que o ``7z`` sabe alterar (excluir itens). Os demais que ele lê
+# (iso, cab, gz sozinho...) são só leitura.
+_SEVENZIP_UPDATABLE = (".zip", ".7z", ".tar")
+
+
+def can_remove_from(archive: str | os.PathLike[str], tools: Toolset | None = None) -> bool:
+    """``True`` quando dá para excluir itens de ``archive`` (``Del`` do WinRAR).
+
+    RAR usa ``rar d``; ZIP, 7z e tar sem compressão usam ``7z d``.
+    """
+    path = Path(archive).expanduser()
+    tools = tools or detect_tools()
+    if is_rar(path) or path.suffix.lower() == ".rar":
+        return bool(tools.rar)
+    if _tar_compression(path):
+        return False
+    return path.suffix.lower() in _SEVENZIP_UPDATABLE and bool(tools.sevenzip)
+
+
 def remove_from_archive(
     archive: str | os.PathLike[str],
     members: Sequence[str],
     *,
+    password: str | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
-    """Remove itens de um RAR existente usando `rar d`."""
+    """Remove itens (pastas com todo o conteúdo) de um arquivo existente.
+
+    RAR usa ``rar d``; ZIP, 7z e tar usam ``7z d -spd``. A senha só é
+    necessária com nomes criptografados e vai pela entrada padrão. Ao remover
+    o último item, o ``rar`` apaga o próprio arquivo; o ``7z`` deixa-o vazio.
+    """
     src = Path(archive).expanduser()
     if not src.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {src}")
-
-    tools = detect_tools()
-    if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
-
     if not members:
         raise ArchiveError("Nenhum item especificado para remover.")
-
     # "rar d arq.rar pasta/" apaga TODOS os itens (e o próprio arquivo, que
     # fica vazio): o nome terminado em "/" é lido como caminho, não como item.
     names = _without_trailing_slash(members)
     if not names:
         raise ArchiveError("Nenhum item especificado para remover.")
-    cmd = [tools.rar, "d", NO_FILE_LISTS, "--", str(src), *names]
-    _run(cmd, on_progress=on_progress, cancel=cancel)
+
+    tools = detect_tools()
+    if is_rar(src) or src.suffix.lower() == ".rar":
+        if not tools.rar:
+            raise ArchiveError("O binário 'rar' não está instalado.")
+        _refuse_rar_wildcards(src, names, password)
+        secret, stdin_text = _write_password(password)
+        cmd = [tools.rar, "d", NO_FILE_LISTS, *(secret or ["-p-"]), "--", str(src), *names]
+        _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
+        return
+
+    if not can_remove_from(src, tools):
+        if not tools.sevenzip:
+            raise ArchiveError("O binário '7z' não está instalado.")
+        raise ArchiveError("Este formato não permite excluir itens (só ZIP, 7z, tar e RAR).")
+    assert tools.sevenzip is not None  # garantido por can_remove_from
+    secret, stdin_text = _read_password(password)
+    # -spd: nome literal. Sem ele, excluir "a*b.txt" apaga também "aXb.txt".
+    cmd = [tools.sevenzip, "d", "-y", "-spd", *secret, "--", str(src), *names]
+    _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
+
+
+def _refuse_rar_wildcards(archive: Path, names: Sequence[str], password: str | None) -> None:
+    """O ``rar`` sempre trata ``*`` e ``?`` como curinga, sem opção para
+    desligar: excluir ``a*b.txt`` apagaria também ``aXb.txt``. Recusa quando
+    um nome assim alcançaria outros itens além dos escolhidos."""
+    patterns = [name for name in names if "*" in name or "?" in name]
+    if not patterns:
+        return
+    chosen = set(names)
+
+    def is_chosen(name: str) -> bool:
+        return name in chosen or any(name.startswith(f"{c}/") for c in chosen)
+
+    others = [
+        e.name.rstrip("/")
+        for e in list_entries(archive, password=password)
+        if not is_chosen(e.name.rstrip("/"))
+    ]
+    for pattern in patterns:
+        hit = next((o for o in others if fnmatch.fnmatchcase(o, pattern)), None)
+        if hit is not None:
+            raise ArchiveError(
+                f"Não é possível excluir “{pattern}” de um RAR sem apagar também "
+                f"“{hit}”: o rar trata * e ? como curinga."
+            )
 
 
 def create_sfx(

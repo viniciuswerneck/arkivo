@@ -7,6 +7,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Excluir (`Del`) em ZIP, 7z e tar**, não só em RAR. Também funciona em
+  arquivos com nomes protegidos por senha.
 - **Arquivos protegidos por senha**: o Arkivo pede a senha ao abrir um arquivo
   com nomes criptografados, ou ao extrair, ver, testar ou arrastar itens
   criptografados. A senha é conferida na hora ("Senha incorreta" pergunta de
@@ -56,6 +58,15 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Excluir um item com `*` ou `?` no nome apagava outros**: excluir
+  `a*b.txt` levava junto `aXb.txt`. No ZIP/7z/tar o nome agora é literal; no
+  RAR, onde não há como evitar, a exclusão é recusada com explicação.
+- **Pastas sumidas em alguns ZIPs**: quando o ZIP não guarda uma entrada
+  para a pasta (só `pasta/a.txt`), ela não aparecia na janela.
+- **7z com nomes criptografados e vários itens** falhava ao criar ou ao
+  adicionar itens.
+- Excluir o último item de um RAR (que o `rar` apaga) dava erro ao
+  recarregar; agora o arquivo é fechado.
 - **Menu do Arkivo sumia do Nautilus sem explicação**: sem as bindings do
   Nautilus, sem o comando `arkivo` ou com falha ao iniciá-lo, a extensão
   ficava calada. Agora avisa o motivo no terminal/journal do Nautilus

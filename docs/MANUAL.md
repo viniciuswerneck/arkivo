@@ -87,6 +87,13 @@ _(captura de tela do assistente de instalação)_
 RAR (abrir, criar, listar, extrair, reparar), ZIP, 7z, tar, gzip, bzip2, xz.
 A criação de RAR requer o binário `rar` no sistema (trialware, não redistribuído).
 
+**Adicionar** (`Alt+A`) e **Excluir** (`Del`) alteram o arquivo aberto em RAR
+(com o `rar`), ZIP, 7z e tar sem compressão (com o `7z`). Tar comprimido
+(`.tar.gz` etc.) e formatos só de leitura não podem ser alterados: crie um
+novo arquivo. Ao excluir o último item, o `rar` apaga o próprio arquivo e o
+Arkivo o fecha. Um nome com `*` ou `?` não pode ser excluído de um RAR se
+alcançar outros itens (o `rar` trata esses caracteres como curinga).
+
 No "Novo arquivo", o grupo **Opções** traz o que o WinRAR oferece na criação:
 dividir em volumes (100 MB, CD, FAT32, DVD ou um tamanho em MB), arquivo
 sólido e registro de recuperação (RAR), criptografar nomes de arquivos (RAR e

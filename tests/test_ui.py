@@ -560,6 +560,51 @@ class WindowSmokeTest(unittest.TestCase):
             if model.get_item(index).name in names:
                 model.select_item(index, False)
 
+    def test_delete_from_zip(self) -> None:
+        """F16-8: ``Del`` em ZIP via ``7z d``; a lista recarrega."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._load_samples()
+        self.window._refresh_state()
+        self.assertFalse(self._enabled("delete")["delete"])  # nada selecionado
+        self._select_names("pasta", "raiz.txt")
+        self.window._refresh_state()
+        self.assertTrue(self._enabled("delete")["delete"])
+        members = self.window._selected_members()
+        self.assertEqual(sorted(members), ["pasta", "raiz.txt"])
+        self.window._on_delete_confirmed(None, "delete", members)
+        self._wait_queue()
+        names = {e.name.rstrip("/") for e in backend.list_entries(self.window._archive)}
+        self.assertEqual(names, {"outra/c.txt"})
+        # A janela mostra a pasta implícita "outra" (o ZIP não tem entrada para ela).
+        shown = {
+            self.window._selection.get_item(i).name
+            for i in range(self.window._selection.get_n_items())
+        }
+        self.assertEqual(shown, {"outra"})
+
+    def test_delete_disabled_for_read_only_formats(self) -> None:
+        archive = self.tmp / "a.tar.gz"
+        backend.create_archive(archive, [self._load_samples()], fmt="tar.gz")
+        self._open(archive)
+        self.window._selection.select_all()
+        self.window._refresh_state()
+        self.assertFalse(self._enabled("delete")["delete"])
+
+    def test_deleting_everything_from_rar_closes_it(self) -> None:
+        if not backend.detect_tools().rar:
+            self.skipTest("binário 'rar' ausente")
+        src = self.tmp / "so.txt"
+        src.write_text("x")
+        archive = self.tmp / "so.rar"
+        backend.create_archive(archive, [src], fmt="rar")
+        self._open(archive)
+        self.window._on_delete_confirmed(None, "delete", ["so.txt"])
+        self._wait_queue()
+        self.assertFalse(archive.exists())  # o rar apaga o arquivo vazio
+        self.assertIsNone(self.window._archive)
+        self.assertIn("removido", self.window._status_message.get_text())
+
     def _drop_data(self, provider) -> list[Path]:
         """Pede os dados como o gerenciador de arquivos faz ao soltar."""
         stream = Gio.MemoryOutputStream.new_resizable()

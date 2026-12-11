@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import unittest.mock
+import zipfile
 from pathlib import Path
 
 from arkivo import backend
@@ -286,7 +287,8 @@ class CreateOptionsCommandTest(unittest.TestCase):
         for switch in ("-p", "-mhe=on", "-v1000b"):
             self.assertIn(switch, call.args[0])
         self.assertFalse(any("pw" in arg for arg in call.args[0]))
-        self.assertEqual(call.kwargs["stdin_text"], "pw\n")
+        # Duas vezes: ao atualizar um 7z com nomes cifrados, o 7z pergunta duas.
+        self.assertEqual(call.kwargs["stdin_text"], "pw\npw\n")
 
     def test_test_after_checks_archive_with_password(self) -> None:
         self._calls("zip", password="pw", test_after=True)
@@ -545,7 +547,10 @@ class PasswordNotInArgvTest(unittest.TestCase):
     def _assert_hidden(self, found) -> None:
         for cmd, stdin_text in found:
             self.assertFalse(any(self.SECRET in arg for arg in cmd), cmd)
-            self.assertEqual(stdin_text, self.SECRET + "\n")
+            # Só a senha, uma linha por pergunta (o "7z a" pode fazer duas).
+            self.assertIsNotNone(stdin_text)
+            self.assertEqual(set(stdin_text.splitlines()), {self.SECRET})
+            self.assertTrue(stdin_text.endswith("\n"))
 
     def test_every_operation(self) -> None:
         pw = self.SECRET
@@ -899,6 +904,153 @@ class AddToArchiveTest(unittest.TestCase):
         self.assertFalse(
             backend.can_add_to(self.tmp / "x.zip", backend.Toolset("unrar", "rar", None))
         )
+
+
+class ImpliedDirsTest(unittest.TestCase):
+    def test_folders_only_in_paths_become_entries(self) -> None:
+        entries = [
+            backend.Entry(name="raiz.txt", size=1, is_dir=False),
+            backend.Entry(name="pasta/sub/b.txt", size=1, is_dir=False),
+            backend.Entry(name="pasta/a.txt", size=1, is_dir=False),
+            backend.Entry(name="outra", size=0, is_dir=True),
+            backend.Entry(name="outra/c.txt", size=1, is_dir=False),
+        ]
+        result = backend.with_implied_dirs(entries)
+        self.assertEqual(result[: len(entries)], entries)  # originais intactos
+        added = [(e.name, e.is_dir) for e in result[len(entries) :]]
+        self.assertEqual(added, [("pasta", True), ("pasta/sub", True)])
+
+    def test_nothing_to_add(self) -> None:
+        entries = [backend.Entry(name="a.txt", size=1, is_dir=False)]
+        self.assertEqual(backend.with_implied_dirs(entries), entries)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_implied_folder_extracts_and_deletes_by_name(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        archive = tmp / "n.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for name in ("raiz.txt", "pasta/a.txt", "pasta/sub/b.txt"):
+                zf.writestr(name, "x")
+        backend.extract(archive, tmp / "o", members=["pasta"])
+        self.assertEqual(
+            sorted(p.relative_to(tmp / "o").as_posix() for p in (tmp / "o").rglob("*.txt")),
+            ["pasta/a.txt", "pasta/sub/b.txt"],
+        )
+        backend.remove_from_archive(archive, ["pasta"])
+        self.assertEqual([e.name for e in backend.list_entries(archive)], ["raiz.txt"])
+
+
+class RemoveFromArchiveTest(unittest.TestCase):
+    """F16-8: ``Del`` também em ZIP, 7z e tar (``7z d``), sem curingas."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        src = self.tmp / "src"
+        (src / "pasta" / "sub").mkdir(parents=True)
+        (src / "pasta" / "a.txt").write_text("a")
+        (src / "pasta" / "sub" / "s.txt").write_text("s")
+        (src / "raiz.txt").write_text("r")
+        (src / "a*b.txt").write_text("x")  # nome com curinga
+        (src / "aXb.txt").write_text("y")
+        self.sources = sorted(src.iterdir())
+
+    def _names(self, archive: Path, password: str | None = None) -> set[str]:
+        return {e.name.rstrip("/") for e in backend.list_entries(archive, password=password)}
+
+    def _made(self, fmt: str, **kwargs) -> Path:
+        target = self.tmp / f"t.{fmt}"
+        backend.create_archive(target, self.sources, fmt=fmt, **kwargs)
+        return target
+
+    def test_can_remove_from(self) -> None:
+        tools = backend.Toolset(unrar=None, rar=None, sevenzip="7z")
+        for name, expected in (
+            ("a.zip", True),
+            ("a.7z", True),
+            ("a.tar", True),
+            ("a.tar.gz", False),  # tar comprimido não se altera
+            ("a.iso", False),  # o 7z só lê
+            ("a.rar", False),  # sem o rar
+        ):
+            with self.subTest(name):
+                self.assertEqual(backend.can_remove_from(self.tmp / name, tools), expected)
+        with_rar = backend.Toolset(unrar=None, rar="rar", sevenzip=None)
+        self.assertTrue(backend.can_remove_from(self.tmp / "a.rar", with_rar))
+        self.assertFalse(backend.can_remove_from(self.tmp / "a.zip", with_rar))
+
+    def test_sevenzip_command_is_literal_and_never_carries_a_password(self) -> None:
+        archive = self.tmp / "a.zip"
+        archive.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+        tools = backend.Toolset(unrar=None, rar=None, sevenzip="7z")
+        with (
+            unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+            unittest.mock.patch.object(backend, "_run") as run,
+        ):
+            backend.remove_from_archive(archive, ["pasta/", "a*b.txt"], password="segredo")
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[:4], ["7z", "d", "-y", "-spd"])
+        self.assertEqual(cmd[cmd.index("--") + 2 :], ["pasta", "a*b.txt"])
+        self.assertFalse(any("segredo" in part for part in cmd))
+        self.assertEqual(run.call_args.kwargs["stdin_text"], "segredo\n")
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_delete_from_zip_7z_and_tar(self) -> None:
+        for fmt in ("zip", "7z", "tar"):
+            with self.subTest(fmt):
+                archive = self._made(fmt)
+                backend.remove_from_archive(archive, ["pasta/", "a*b.txt"])
+                # A pasta sai com o conteúdo; "aXb.txt" fica (nome literal).
+                self.assertEqual(self._names(archive), {"raiz.txt", "aXb.txt"})
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_delete_from_7z_with_encrypted_names(self) -> None:
+        archive = self._made("7z", password="abc", encrypt_names=True)
+        with self.assertRaises(backend.PasswordError):
+            backend.remove_from_archive(archive, ["raiz.txt"])
+        with self.assertRaises(backend.PasswordError):
+            backend.remove_from_archive(archive, ["raiz.txt"], password="errada")
+        backend.remove_from_archive(archive, ["raiz.txt"], password="abc")
+        self.assertNotIn("raiz.txt", self._names(archive, "abc"))
+        self.assertIn("aXb.txt", self._names(archive, "abc"))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_read_only_format_is_refused(self) -> None:
+        archive = self.tmp / "a.tar.gz"
+        backend.create_archive(archive, self.sources, fmt="tar.gz")
+        with self.assertRaises(backend.ArchiveError):
+            backend.remove_from_archive(archive, ["raiz.txt"])
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_7z_with_encrypted_names_accepts_several_items_and_additions(self) -> None:
+        """Regressão: com uma linha de senha, o 7z travava na 2ª pergunta."""
+        archive = self._made("7z", password="abc", encrypt_names=True)
+        extra = self.tmp / "extra.txt"
+        extra.write_text("e")
+        backend.add_to_archive(archive, [extra], password="abc")
+        backend.add_to_archive(archive, [extra], folder="sub", password="abc")
+        names = self._names(archive, "abc")
+        self.assertTrue({"pasta/sub/s.txt", "raiz.txt", "extra.txt", "sub/extra.txt"} <= names)
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_rar_wildcard_that_would_hit_other_items_is_refused(self) -> None:
+        archive = self._made("rar")
+        with self.assertRaises(backend.ArchiveError) as ctx:
+            backend.remove_from_archive(archive, ["a*b.txt"])
+        self.assertIn("aXb.txt", str(ctx.exception))
+        self.assertIn("aXb.txt", self._names(archive))  # nada foi apagado
+        # Escolhendo os dois, não há o que proteger.
+        backend.remove_from_archive(archive, ["a*b.txt", "aXb.txt"])
+        self.assertEqual(self._names(archive) & {"a*b.txt", "aXb.txt"}, set())
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_delete_from_rar_with_encrypted_names(self) -> None:
+        archive = self._made("rar", password="abc", encrypt_names=True)
+        with self.assertRaises(backend.PasswordError):
+            backend.remove_from_archive(archive, ["raiz.txt"])
+        backend.remove_from_archive(archive, ["raiz.txt"], password="abc")
+        self.assertNotIn("raiz.txt", self._names(archive, "abc"))
 
 
 @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")

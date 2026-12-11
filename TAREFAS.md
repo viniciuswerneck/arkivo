@@ -37,8 +37,8 @@ Regras:
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **86 (82%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **8** |
+| **Total** | | **105** | **87 (83%)** |
 
 ---
 
@@ -499,8 +499,21 @@ Regras:
     uma origem. Novo `backend.test_archive`, usado também pelo "Testar".
     Achado no caminho: abrir um `.part1.rar` listava só o primeiro volume
     (agora `unrar lt -v`, juntando as partes de cada item).
-- [ ] **F16-8** Excluir e adicionar em ZIP e 7z
+- [x] **F16-8** Excluir e adicionar em ZIP e 7z
   - Aceite: `Del` e Adicionar funcionam em ZIP/7z via `7z d`/`7z a`
+  - ✅ Adicionar já usava `7z a`. `Del` agora vale para ZIP, 7z e tar sem
+    compressão (`7z d -spd`; `backend.can_remove_from`), com a senha pela
+    entrada padrão quando os nomes são cifrados (também no RAR, que antes
+    falhava). Desligado em arquivo aninhado (a cópia temporária seria
+    alterada e perdida). Corrigidos no caminho: (1) o `7z d` e o `rar d`
+    tratavam o nome como curinga — excluir `a*b.txt` apagava também
+    `aXb.txt`; no 7z o `-spd` resolve, no RAR (sem opção equivalente) a
+    exclusão é recusada quando o nome alcançaria outros itens; (2) criar 7z
+    com nomes cifrados e vários itens, ou adicionar a ele, travava: o
+    `7z a` pergunta a senha duas vezes ao atualizar; (3) pastas que só
+    existem no caminho dos itens (ZIPs sem entrada de pasta) não apareciam
+    na janela — `with_implied_dirs`; (4) ao excluir o último item, o `rar`
+    apaga o arquivo e a janela agora o fecha em vez de dar erro ao recarregar.
 - [ ] **F16-9** Renomear dentro do arquivo (`F2`)
   - Aceite: RAR via `rar rn`, ZIP/7z via `7z rn`; a lista reflete o novo nome
 - [ ] **F16-10** Informações do arquivo compactado (`Alt+I`)
@@ -568,3 +581,4 @@ Regras:
 | 2026-12-11 | — | **F11-8**: cancelar encerra o processo em até 2 s (SIGTERM, carência, SIGKILL no grupo), mesmo calado ou ignorando o sinal; a fila marca "cancelada" e segue. 214 testes. |
 | 2026-12-11 | — | **F11-9**: CLI valida opções (uso + código 2), processa todos os arquivos um por vez e funciona com o Arkivo já aberto; Nautilus manda a seleção numa chamada só. 224 testes. |
 | 2026-12-11 | — | **F11-4**: a extensão do Nautilus avisa (logging, `NAUTILUS_PYTHON_DEBUG`) quando fica inerte ou não acha/inicia o Arkivo. **Fase 11 concluída.** 229 testes. |
+| 2026-12-11 | — | **F16-8**: `Del` em ZIP/7z/tar; nomes com curinga não apagam itens vizinhos; 7z com nomes cifrados aceita vários itens e acréscimos; pastas implícitas aparecem na janela. 243 testes. |

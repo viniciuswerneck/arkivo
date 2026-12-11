@@ -65,7 +65,7 @@ class Entry:
 ```
         ┌── assinatura RAR? ── sim ──► unrar (lt / x)
 caminho ┤
-        └── não ──► 7z disponível? ── sim ──► 7z (l -slt / x)
+        └── não ──► 7z disponível? ── sim ──► 7z (l -slt / x; a / d -spd para alterar)
                               └── não ──► unrar (fallback)
 ```
 

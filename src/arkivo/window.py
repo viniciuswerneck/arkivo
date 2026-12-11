@@ -937,7 +937,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "test": can_work and self._tools.can_extract,
             "repair": can_work and is_rar and self._tools.rar is not None,
             "comment": can_work and is_rar and bool(self._tools.rar or self._tools.unrar),
-            "delete": can_work and has_selection and is_rar and self._tools.rar is not None,
+            "delete": can_work
+            and has_selection
+            and archive is not None
+            and not self._nested
+            and backend.can_remove_from(archive, self._tools),
             "sfx": not has_active_task and self._tools.rar is not None,
             "close": can_work,
             "refresh": can_work,
@@ -1388,6 +1392,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _show_archive(
         self, path: Path, entries: list[backend.Entry], display: str, folder: str = ""
     ) -> None:
+        entries = backend.with_implied_dirs(entries)
         self._archive = path
         self._display = display
         self._entries = entries  # update entries for status bar
@@ -2233,8 +2238,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         dialog.present(self)
 
     def _delete_selected(self) -> None:
-        """Remove itens selecionados do arquivo RAR."""
-        if self._archive is None:
+        """``Del``: remove os itens selecionados (RAR, ZIP, 7z, tar)."""
+        if self._archive is None or not backend.can_remove_from(self._archive, self._tools):
             return
         archive = self._archive
         members = self._selected_members()
@@ -2261,6 +2266,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if response != "delete" or self._archive is None:
             return
         archive = self._archive
+        password = self._password_for(archive)
 
         # Create task
         task_id = f"delete-{uuid.uuid4().hex[:8]}"
@@ -2281,17 +2287,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 backend.remove_from_archive(
                     archive,
                     members,
+                    password=password,
                     on_progress=lambda frac, msg: GLib.idle_add(
                         self._safe_update_progress, task.id, frac, msg
                     ),
                     cancel=cancel,
                 )
             except backend.ArchiveError as exc:
+                if isinstance(exc, backend.PasswordError):
+                    GLib.idle_add(self._forget_password, archive)
                 GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:
                 GLib.idle_add(self._task_queue.finish_task, task.id, None)
-                # Reload archive after deletion
-                GLib.idle_add(self._reload)
+                GLib.idle_add(self._after_delete, archive)
 
         task._worker = worker
         task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
@@ -2301,6 +2309,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._progress.set_text(_("Excluindo…"))
         self._status_message.set_text(_("Excluindo…"))
         self._refresh_state()
+
+    def _after_delete(self, archive: Path) -> bool:
+        """Recarrega; se o ``rar`` apagou o arquivo que ficou vazio, fecha-o."""
+        if self._archive != archive:
+            return False
+        if archive.exists():
+            self._reload()
+        else:
+            self._close_archive_now()
+            self._status_message.set_text(
+                _("{name} ficou vazio e foi removido.").format(name=archive.name)
+            )
+        return False
 
     def _create_sfx(self) -> None:
         """Abre diálogo para criar arquivo SFX."""
