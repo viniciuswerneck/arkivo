@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import gi
 
@@ -218,6 +218,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._asking_views = False
         self._closing_confirmed = False
         self._entries: list[backend.Entry] = []
+        # Senhas digitadas nesta sessão, por arquivo (o externo e um aninhado
+        # podem ter senhas diferentes). Nunca vão para disco.
+        self._passwords: dict[Path, str] = {}
         self._archive_root: list[backend.Entry] = []  # all entries from archive
         self._current_archive_path: str = ""  # current folder within archive
         self._busy = False
@@ -1179,30 +1182,143 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._status_message.set_text(_("Criando…"))
         self._refresh_state()
 
-    def load_archive(self, path: Path) -> None:
+    def load_archive(
+        self,
+        path: Path,
+        password: str | None = None,
+        then: Callable[[], None] | None = None,
+    ) -> None:
+        """Abre ``path``. ``then`` roda depois de aberto (a senha pode ser
+        pedida antes, de forma assíncrona)."""
         previous = self._archive
         same = previous is not None and Path(path).resolve() == previous.resolve()
         if previous is not None and not same and self._nested:
             # Abrir outro arquivo: antes, sair dos aninhados (cada nível pode
             # ter edições a gravar no externo).
-            self._leave_nested(lambda: self.load_archive(path))
+            self._leave_nested(lambda: self.load_archive(path, password, then))
             return
         if previous is not None and not same:
             # Trocar de arquivo: antes, resolver edições pendentes do anterior.
             if self._views.modified(previous):
-                self._check_views(lambda: self.load_archive(path), closing=True)
+                self._check_views(lambda: self.load_archive(path, password, then), closing=True)
                 return
             self._views.forget(previous)
+            self._forget_password(previous)
+        if password is None:
+            password = self._password_for(path)
         try:
-            entries = backend.list_entries(path)
+            entries = backend.list_entries(path, password)
+        except backend.PasswordError:
+            # Nomes criptografados: sem a senha nem a lista aparece.
+            self._ask_password(
+                Path(path).name,
+                lambda pw: self.load_archive(path, pw, then),
+                wrong=password is not None,
+            )
+            return
         except backend.ArchiveError as exc:
             self._show_error(str(exc))
             return
+        if password:
+            self._passwords[Path(path).resolve()] = password
 
         # Recarregar o mesmo arquivo mantém o caminho exibido (e a pilha).
         display = self._display if same and self._display else str(path)
         self._show_archive(path, entries, display)
         self._toast(_("{name} aberto").format(name=path.name))
+        if then is not None:
+            then()
+
+    # ------------------------------------------------------------- senhas
+    def _password_for(self, archive: Path | None) -> str | None:
+        if archive is None:
+            return None
+        return self._passwords.get(Path(archive).resolve())
+
+    def _forget_password(self, archive: Path | None) -> bool:
+        if archive is not None:
+            self._passwords.pop(Path(archive).resolve(), None)
+        return False
+
+    def _ask_password(
+        self, name: str, on_password: Callable[[str], None], *, wrong: bool = False
+    ) -> None:
+        """Pede a senha de ``name``; ``on_password`` só é chamado com texto."""
+        body = (
+            _("Senha incorreta. Digite novamente a senha de {name}.")
+            if wrong
+            else _("Digite a senha de {name}.")
+        ).format(name=name)
+        dialog = Adw.AlertDialog(heading=_("Arquivo protegido por senha"), body=body)
+        entry = Adw.PasswordEntryRow(title=_("Senha"))
+        entry.connect("entry-activated", lambda *_: dialog.response("ok"))
+        group = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        group.add_css_class("boxed-list")
+        group.append(entry)
+        dialog.set_extra_child(group)
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("ok", _("OK"))
+        dialog.set_response_appearance("ok", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("ok")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog: Adw.AlertDialog, response: str) -> None:
+            text = entry.get_text()
+            if response == "ok" and text:
+                on_password(text)
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+        entry.grab_focus()
+
+    def _with_password(
+        self,
+        archive: Path,
+        entries: list[backend.Entry],
+        members: list[str] | None,
+        then: Callable[[str | None], None],
+    ) -> None:
+        """Chama ``then(senha)`` quando os itens podem ser lidos.
+
+        Se algum item envolvido estiver criptografado e a senha ainda não for
+        conhecida, pede e confere a senha (testando o menor item cifrado)
+        antes; senha errada pergunta de novo, cancelar não faz nada.
+        """
+        known = self._password_for(archive)
+        if known is not None or not backend.needs_password(entries, members or None):
+            then(known)
+            return
+
+        def ask(wrong: bool) -> None:
+            self._ask_password(archive.name, check, wrong=wrong)
+
+        def check(password: str) -> None:
+            self._status_message.set_text(_("Conferindo a senha…"))
+
+            def worker() -> None:
+                try:
+                    backend.check_password(archive, password, entries)
+                except backend.PasswordError:
+                    GLib.idle_add(done, None, None)
+                except backend.ArchiveError as exc:
+                    GLib.idle_add(done, None, str(exc))
+                else:
+                    GLib.idle_add(done, password, None)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        def done(password: str | None, error: str | None) -> bool:
+            self._status_message.set_text("")
+            if error:
+                self._show_error(error)
+            elif password is None:
+                ask(True)
+            else:
+                self._passwords[Path(archive).resolve()] = password
+                then(password)
+            return False
+
+        ask(False)
 
     def _show_archive(
         self, path: Path, entries: list[backend.Entry], display: str, folder: str = ""
@@ -1218,7 +1334,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._update_address_bar()
 
     # ------------------------------------------------- arquivos aninhados
-    def _open_nested(self, member: str) -> None:
+    def _open_nested(self, member: str, inner_password: str | None = None) -> None:
         """Abre na janela um arquivo compactado que está dentro do atual.
 
         A cópia vem da sessão de "Ver" (F16-4): se o interno for alterado, ao
@@ -1226,15 +1342,32 @@ class ArkivoWindow(Adw.ApplicationWindow):
         """
         assert self._archive is not None
         archive = self._archive
+        outer_password = self._password_for(archive)
         self._status_message.set_text(_("Abrindo {name}…").format(name=member))
+
+        def ask_inner(name: str) -> bool:
+            self._status_message.set_text("")
+            self._ask_password(
+                name,
+                lambda pw: self._open_nested(member, pw),
+                wrong=inner_password is not None,
+            )
+            return False
 
         def worker() -> None:
             try:
-                path = self._views.extract(archive, member)
-                entries = backend.list_entries(path)
+                path = self._views.extract(archive, member, password=outer_password)
+                entries = backend.list_entries(path, inner_password)
+            except backend.PasswordError:
+                if outer_password is None and backend.needs_password(self._entries, [member]):
+                    GLib.idle_add(self._show_error, _("Senha incorreta ou ausente."))
+                else:
+                    GLib.idle_add(ask_inner, PurePosixPath(member).name)
             except backend.ArchiveError as exc:
                 GLib.idle_add(self._show_error, _("Erro ao abrir: {error}").format(error=exc))
             else:
+                if inner_password:
+                    self._passwords[path.resolve()] = inner_password
                 GLib.idle_add(self._enter_nested, archive, member, path, entries)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1272,6 +1405,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         def back_to_outer() -> None:
             if inner is not None:
                 self._views.forget(inner)
+                self._forget_password(inner)
             level = self._nested.pop()
             self._show_archive(level.archive, level.entries, level.display, level.folder)
             self._check_views(then, closing=then is not None)
@@ -1412,15 +1546,25 @@ class ArkivoWindow(Adw.ApplicationWindow):
         """
         if self._archive is None:
             return
+        archive = self._archive
+        self._with_password(
+            archive, self._entries, [file_name], lambda pw: self._view_now(archive, file_name, pw)
+        )
+
+    def _view_now(self, archive: Path, file_name: str, password: str | None) -> None:
+        if archive != self._archive:
+            return
         if _is_archive_name(file_name):
             self._open_nested(file_name)
             return
-        archive = self._archive
         self._status_message.set_text(_("Abrindo {name}…").format(name=file_name))
 
         def worker() -> None:
             try:
-                path = self._views.extract(archive, file_name)
+                path = self._views.extract(archive, file_name, password=password)
+            except backend.PasswordError:
+                GLib.idle_add(self._forget_password, archive)
+                GLib.idle_add(self._show_error, _("Senha incorreta ou ausente."))
             except backend.ArchiveError as exc:
                 GLib.idle_add(self._show_error, _("Erro ao abrir: {error}").format(error=exc))
             else:
@@ -1526,7 +1670,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
             task.set_cancel_event(cancel)
             try:
                 for item in items:
-                    self._views.update_archive(item, cancel=cancel)
+                    self._views.update_archive(
+                        item, password=self._password_for(item.archive), cancel=cancel
+                    )
             except backend.ArchiveError as exc:
                 GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:
@@ -1575,6 +1721,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _close_archive_now(self) -> None:
         if self._archive is not None:
             self._views.forget(self._archive)
+            self._forget_password(self._archive)
         self._archive = None
         self._display = ""
         self._entries = []
@@ -1597,8 +1744,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if not members:
             return None
         archive = self._archive
+        if backend.needs_password(self._entries, members) and self._password_for(archive) is None:
+            # O destino não espera uma pergunta no meio do arraste: pede a
+            # senha agora e o usuário arrasta de novo.
+            self._with_password(
+                archive,
+                self._entries,
+                members,
+                lambda _pw: self._toast(_("Senha aceita. Arraste os itens de novo.")),
+            )
+            return None
+        password = self._password_for(archive)
         return _ExtractOnDrop(
-            lambda: self._views.stage(archive, members),
+            lambda: self._views.stage(archive, members, password=password),
             on_start=lambda: self._status_message.set_text(_("Extraindo itens arrastados…")),
             on_done=self._on_drag_extracted,
         )
@@ -1745,6 +1903,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     archive,
                     paths,
                     folder=folder,
+                    password=self._password_for(archive),
                     on_progress=lambda frac, msg: GLib.idle_add(
                         self._safe_update_progress, task.id, frac, msg
                     ),
@@ -1869,7 +2028,23 @@ class ArkivoWindow(Adw.ApplicationWindow):
             members = self._selected_members()
         if entries is None:
             entries = self._entries
+        self._with_password(
+            archive,
+            entries,
+            members or None,
+            lambda _pw: self._request_extract_now(
+                destination, overwrite, archive, members, entries
+            ),
+        )
 
+    def _request_extract_now(
+        self,
+        destination: Path,
+        overwrite: str,
+        archive: Path,
+        members: list[str],
+        entries: list[backend.Entry],
+    ) -> None:
         def start(mode: str) -> None:
             if mode in backend.OVERWRITE_MODES:
                 self._start_extract(destination, mode, archive=archive, members=members)
@@ -1912,7 +2087,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._archive is None or self._busy:
             return
         archive = self._archive
+        self._with_password(archive, self._entries, None, lambda pw: self._start_test(archive, pw))
 
+    def _start_test(self, archive: Path, password: str | None) -> None:
         # Create task
         task_id = f"test-{uuid.uuid4().hex[:8]}"
         task = Task.new_test(task_id, str(archive))
@@ -1924,12 +2101,16 @@ class ArkivoWindow(Adw.ApplicationWindow):
             try:
                 backend.test_archive(
                     archive,
+                    password=password,
                     on_progress=lambda fraction, message: GLib.idle_add(
                         self._safe_update_progress, task.id, fraction, message
                     ),
                     cancel=cancel,
                 )
             except backend.ArchiveError as exc:
+                if isinstance(exc, backend.PasswordError):
+                    # Pergunta de novo na próxima vez.
+                    GLib.idle_add(self._forget_password, archive)
                 GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:
                 GLib.idle_add(self._task_queue.finish_task, task.id, None)
@@ -2049,6 +2230,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Create task
         task_id = f"extract-{uuid.uuid4().hex[:8]}"
         task = Task.new_extract(task_id, str(archive), str(destination))
+        password = self._password_for(archive)
         if members:
             task.message = f"Extraindo {len(members)} itens de {archive.name} → {destination}"
 
@@ -2060,6 +2242,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 backend.extract(
                     archive,
                     destination,
+                    password=password,
                     members=members or None,
                     overwrite=overwrite,
                     on_progress=lambda fraction, message: GLib.idle_add(
@@ -2068,6 +2251,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     cancel=cancel,
                 )
             except backend.ArchiveError as exc:
+                if isinstance(exc, backend.PasswordError):
+                    # Pergunta de novo na próxima vez.
+                    GLib.idle_add(self._forget_password, archive)
                 GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:
                 GLib.idle_add(self._task_queue.finish_task, task.id, None)

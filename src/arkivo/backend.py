@@ -49,6 +49,26 @@ class UnsafeEntryError(ArchiveError):
     """Entrada com caminho inseguro (zip-slip, absoluto ou fora do destino)."""
 
 
+class PasswordError(ArchiveError):
+    """Senha ausente ou incorreta (a interface pede de novo)."""
+
+    def __init__(self, detail: str = "") -> None:
+        super().__init__("Senha incorreta ou ausente.")
+        self.detail = detail
+
+
+# Mensagens de senha do unrar ("Incorrect password for x") e do 7z ("Wrong
+# password", "Cannot open encrypted archive. Wrong password?").
+_PASSWORD_RE = re.compile(r"incorrect password|wrong password|cannot open encrypted archive", re.I)
+
+
+def _failure(text: str, default: str) -> ArchiveError:
+    """Erro de um binário externo, com :class:`PasswordError` quando for senha."""
+    if _PASSWORD_RE.search(text):
+        return PasswordError(text.strip().splitlines()[-1] if text.strip() else "")
+    return ArchiveError(default)
+
+
 _WINDOWS_DRIVE_RE = re.compile(r"^[A-Za-z]:")
 
 
@@ -108,6 +128,7 @@ class Entry:
     mtime: str | None = None
     crc: str | None = None
     method: str | None = None
+    encrypted: bool = False
 
 
 @dataclass(frozen=True)
@@ -163,6 +184,11 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
                 return entries
         else:
             error = _last_error(proc)
+            # Nomes criptografados: o 7z não ajudaria, e a interface precisa
+            # saber que é a senha (para pedir), não um arquivo quebrado.
+            failure = _failure(proc.stdout + proc.stderr, error)
+            if isinstance(failure, PasswordError):
+                raise failure
 
     if tools.sevenzip:
         return _list_with_7z(tools.sevenzip, path, password)
@@ -538,10 +564,14 @@ def test_archive(
     archive: str | os.PathLike[str],
     *,
     password: str | None = None,
+    members: Sequence[str] | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
-    """Testa a integridade (``unrar t`` / ``7z t``; tar é lido por inteiro)."""
+    """Testa a integridade (``unrar t`` / ``7z t``; tar é lido por inteiro).
+
+    ``members`` limita o teste a alguns itens (usado para conferir a senha).
+    """
     src = Path(archive).expanduser()
     if not src.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {src}")
@@ -561,13 +591,43 @@ def test_archive(
         return
     tools = detect_tools()
     secret = f"-p{password}" if password else "-p-"
+    names = _without_trailing_slash(members or [])
     if tools.unrar and (is_rar(src) or not tools.sevenzip):
-        cmd = [tools.unrar, "t", NO_FILE_LISTS, secret, "--", str(src)]
+        cmd = [tools.unrar, "t", NO_FILE_LISTS, secret, "--", str(src.absolute()), *names]
     elif tools.sevenzip:
-        cmd = [tools.sevenzip, "t", "-y", secret, "--", str(src)]
+        cmd = [tools.sevenzip, "t", "-y", secret, "--", str(src.absolute()), *names]
     else:
         raise ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
-    _run(cmd, on_progress=on_progress, cancel=cancel)
+    # Pasta vazia: o unrar não confunde um nome com uma pasta existente.
+    with tempfile.TemporaryDirectory(prefix="arkivo-test-") as empty_cwd:
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd)
+
+
+def needs_password(entries: Iterable[Entry], members: Sequence[str] | None = None) -> bool:
+    """Algum item (dos ``members``, ou de todo o arquivo) está criptografado?"""
+    return any(e.encrypted for e in _selected_entries(entries, members))
+
+
+def check_password(
+    archive: str | os.PathLike[str], password: str, entries: Iterable[Entry]
+) -> None:
+    """Confere a senha testando o menor item criptografado.
+
+    Quando só o conteúdo é criptografado, a listagem funciona com qualquer
+    senha; testar um item é o jeito de dizer na hora que ela está errada.
+    Levanta :class:`PasswordError` se estiver.
+    """
+    encrypted = [e for e in entries if e.encrypted and not e.is_dir]
+    if not encrypted:
+        return
+    smallest = min(encrypted, key=lambda e: e.packed_size or e.size)
+    try:
+        test_archive(archive, password=password, members=[smallest.name])
+    except PasswordError:
+        raise
+    except ArchiveError as exc:
+        # O 7z às vezes só diz "Data Error" com a senha errada num item cifrado.
+        raise PasswordError(str(exc)) from exc
 
 
 # --- tar comprimido (tar.gz/tar.bz2/tar.xz) -----------------------------------
@@ -744,7 +804,7 @@ def _run(
 
     if code != 0:
         tail = "\n".join(buffers[-8:]).strip()
-        raise ArchiveError(tail or f"Comando falhou (código {code}).")
+        raise _failure("\n".join(buffers), tail or f"Comando falhou (código {code}).")
 
 
 def _percent(line: str) -> float | None:
@@ -831,6 +891,7 @@ def _parse_lt(output: str) -> list[Entry]:
                         mtime=_normalize_time(current.get("mtime")),
                         crc=_normalize_crc(current.get("CRC32")),
                         method=_normalize_method(current.get("Compression")),
+                        encrypted="encrypted" in current.get("Flags", "").lower(),
                     )
                 )
             current = {}
@@ -878,7 +939,9 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
     cmd += ["--", str(path)]
     proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if proc.returncode != 0:
-        raise ArchiveError(_last_error(proc) or "Não foi possível abrir o arquivo.")
+        raise _failure(
+            proc.stdout + proc.stderr, _last_error(proc) or "Não foi possível abrir o arquivo."
+        )
 
     entries: list[Entry] = []
     current: dict[str, str] = {}
@@ -897,6 +960,7 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
                         mtime=_normalize_time(current.get("Modified")),
                         crc=_normalize_crc(current.get("CRC")),
                         method=current.get("Method") or None,
+                        encrypted=current.get("Encrypted") == "+",
                     )
                 )
             current = {}

@@ -78,16 +78,13 @@ class ArkivoApplication(Adw.Application):
             window._new_archive(self._create_destination, self._cli_files or None)
         elif self._extract_here and self._cli_files:
             for path in self._cli_files:
-                window.load_archive(Path(path))
-                window._extract_here()
+                window.load_archive(Path(path), then=window._extract_here)
         elif self._extract_to_folder and self._cli_files:
             for path in self._cli_files:
-                window.load_archive(Path(path))
-                window._extract_to_folder()
+                window.load_archive(Path(path), then=window._extract_to_folder)
         elif self._extract_mode and self._cli_files:
             for path in self._cli_files:
-                window.load_archive(Path(path))
-                window._choose_destination()
+                window.load_archive(Path(path), then=window._choose_destination)
         elif self._cli_files:
             # Normal open mode
             for path in self._cli_files:

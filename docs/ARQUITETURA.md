@@ -34,7 +34,8 @@ e reutilização por CLI futura.
 | Função | Assinatura resumida | Retorno |
 | :--- | :--- | :--- |
 | `detect_tools()` | — | `Toolset(unrar, rar, sevenzip)` |
-| `list_entries(archive, password=None)` | caminho | `list[Entry]` |
+| `list_entries(archive, password=None)` | caminho | `list[Entry]` (`Entry.encrypted` marca itens cifrados; nomes cifrados sem senha levantam `PasswordError`) |
+| `needs_password(entries, members=None)` / `check_password(archive, password, entries)` | listagem | `bool` / `None` (levanta `PasswordError` se a senha estiver errada) |
 | `extract(archive, destination, *, password, members, on_progress, cancel, overwrite)` | caminho; `overwrite` ∈ `overwrite`/`skip`/`rename` | `None` (levanta `ArchiveError`) |
 | `find_conflicts(entries, destination, members=None)` | listagem já carregada | nomes que já existem no destino |
 | `default_extract_dir(archive)` | caminho | `<pasta>/<nome sem extensão>` |

@@ -610,6 +610,102 @@ class WindowSmokeTest(unittest.TestCase):
             self.assertFalse(self.window._on_drop(None, files, 0, 0))
         handle.assert_not_called()
 
+    def _protected(self, *, names: bool) -> Path:
+        src = self.tmp / "orig"
+        src.mkdir(exist_ok=True)
+        (src / "a.txt").write_text("segredo", encoding="utf-8")
+        target = self.tmp / ("nomes.7z" if names else "conteudo.zip")
+        backend.create_archive(
+            target,
+            [src / "a.txt"],
+            fmt="7z" if names else "zip",
+            password="abc",
+            encrypt_names=names,
+        )
+        return target
+
+    def _answers(self, *answers: str | None):
+        """Simula o diálogo de senha: cada pedido consome uma resposta (None = cancelar)."""
+        asked: list[tuple[str, bool]] = []
+        queue = list(answers)
+
+        def fake(name, on_password, *, wrong=False) -> None:
+            asked.append((name, wrong))
+            answer = queue.pop(0) if queue else None
+            if answer is not None:
+                on_password(answer)
+
+        return asked, mock.patch.object(self.window, "_ask_password", side_effect=fake)
+
+    def test_encrypted_names_ask_password_to_open(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._protected(names=True)
+        opened = []
+        asked, patch = self._answers("errada", "abc")
+        with patch:
+            self.window.load_archive(archive, then=lambda: opened.append(True))
+        self.assertEqual(asked, [("nomes.7z", False), ("nomes.7z", True)])
+        self.assertEqual(self.window._archive, archive)
+        self.assertEqual(opened, [True])
+        self.assertEqual(self.window._password_for(archive), "abc")
+
+        # Recarregar não pergunta de novo; fechar esquece a senha.
+        asked, patch = self._answers()
+        with patch:
+            self.window._reload()
+        self.assertEqual(asked, [])
+        self.window._close_archive_now()
+        self.assertIsNone(self.window._password_for(archive))
+
+    def test_cancel_password_opens_nothing(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._protected(names=True)
+        asked, patch = self._answers(None)
+        with patch:
+            self.window.load_archive(archive, then=self.fail)
+        self.assertEqual(len(asked), 1)
+        self.assertIsNone(self.window._archive)
+
+    def test_encrypted_content_asks_before_extracting(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._protected(names=False)
+        asked, patch = self._answers()
+        with patch:
+            self.window.load_archive(archive)
+        self.assertEqual(asked, [], "o conteúdo cifrado não impede a listagem")
+
+        asked, patch = self._answers("errada", "abc")
+        with patch:
+            self.window._extract_to_folder()
+            self.assertTrue(_pump_until(lambda: self.window._password_for(archive) == "abc"))
+            self._wait_queue()
+        self.assertEqual(asked, [("conteudo.zip", False), ("conteudo.zip", True)])
+        self.assertEqual((self.tmp / "conteudo" / "a.txt").read_text(encoding="utf-8"), "segredo")
+
+        # A senha vale para a sessão: testar não pergunta de novo.
+        asked, patch = self._answers()
+        with patch:
+            self.window._test_archive()
+            self._wait_queue()
+        self.assertEqual(asked, [])
+
+    def test_drag_of_encrypted_item_asks_first(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self.window.load_archive(self._protected(names=False))
+        self._select_names("a.txt")
+        _asked, patch = self._answers("abc")
+        with patch:
+            self.assertIsNone(self.window._on_drag_prepare(None, 0, 0))
+            self.assertTrue(_pump_until(lambda: self.window._password_for(self.window._archive)))
+        provider = self.window._on_drag_prepare(None, 0, 0)
+        self.assertIsNotNone(provider)
+        paths = self._drop_data(provider)
+        self.assertEqual(paths[0].read_text(encoding="utf-8"), "segredo")
+
     def _nested_sample(self) -> Path:
         inner = self.tmp / "inner.zip"
         _make_zip(inner, [("dentro.txt", "dentro"), ("d/funda.txt", "funda")])

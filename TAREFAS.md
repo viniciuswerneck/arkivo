@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **8** |
+| 11 | Robustez do núcleo (P0) | 14 | **9** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **80 (76%)** |
+| **Total** | | **105** | **81 (77%)** |
 
 ---
 
@@ -253,9 +253,19 @@ Regras:
   - Aceite: `list_entries`/`extract` nunca rodam na thread do GTK; com backend
     lento simulado, `load_archive` retorna imediatamente e a lista é preenchida
     quando a thread termina
-- [ ] **F11-6** Abrir arquivo protegido (pedido de senha)
+- [x] **F11-6** Abrir arquivo protegido (pedido de senha)
   - Aceite: arquivo cifrado pede a senha, lista com a senha correta, falha de
     forma clara com a errada; a senha fica só na sessão
+  - ✅ Nomes criptografados (RAR `-hp`, 7z `-mhe`): a senha é pedida ao abrir.
+    Só o conteúdo cifrado (RAR, ZIP, 7z): a lista abre e a senha é pedida ao
+    extrair, ver, testar ou arrastar um item cifrado, e é conferida na hora
+    testando o menor item cifrado. Senha errada diz "Senha incorreta" e
+    pergunta de novo; cancelar não faz nada. A senha fica em memória, por
+    arquivo (o externo e um aninhado têm cada um a sua), e é esquecida ao
+    fechar ou trocar de arquivo, ou se uma operação falhar por senha. Novos
+    `backend.PasswordError`, `Entry.encrypted`, `needs_password` e
+    `check_password`. A CLI (`--extract-here`, `--extract-to-folder`,
+    `--extract`) espera a senha antes de extrair.
 - [ ] **F11-7** Senha fora da linha de comando
   - Aceite: durante extração de arquivo cifrado, `ps` não contém a senha
 - [ ] **F11-8** Cancelamento robusto
@@ -508,3 +518,4 @@ Regras:
 | 2026-12-11 | — | **F11-14**: extrair uma pasta de um RAR extraía o arquivo inteiro quando havia uma pasta de mesmo nome no diretório atual, e `rar d` com `pasta/` apagava todos os itens. Achado na F16-6. 173 testes. |
 | 2026-12-11 | — | **F16-6**: arrastar itens da lista para o gerenciador de arquivos extrai esses itens no destino, só ao soltar e em segundo plano. Confirmado no Nautilus. 173 testes. |
 | 2026-12-11 | — | **F16-7**: opções de criação do WinRAR (volumes, sólido, recuperação, nomes criptografados, testar e excluir após compactar). RAR dividido passa a listar todos os volumes. 191 testes. |
+| 2026-12-11 | — | **F11-6**: arquivos protegidos por senha abrem: a senha é pedida ao abrir (nomes cifrados) ou ao extrair/ver/testar/arrastar (conteúdo cifrado), conferida na hora e guardada só na sessão. 202 testes. |

@@ -429,6 +429,80 @@ class SplitEntriesTest(unittest.TestCase):
         self.assertEqual(merged[0].size, 300)
 
 
+class PasswordTest(unittest.TestCase):
+    """F11-6: senha ausente/errada vira PasswordError; itens marcados como cifrados."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        (self.src / "a.txt").write_text("segredo", encoding="utf-8")
+
+    def _make(self, fmt: str, **kwargs) -> Path:
+        target = self.tmp / f"c.{fmt}"
+        backend.create_archive(target, [self.src / "a.txt"], fmt=fmt, password="abc", **kwargs)
+        return target
+
+    def test_failure_classifies_password_messages(self) -> None:
+        for text in (
+            "Incorrect password for a.txt",
+            "ERROR: Wrong password : a.txt",
+            "ERROR: x.7z : Cannot open encrypted archive. Wrong password?",
+        ):
+            self.assertIsInstance(backend._failure(text, "x"), backend.PasswordError)
+        self.assertNotIsInstance(backend._failure("CRC failed", "x"), backend.PasswordError)
+
+    def _check_content_encrypted(self, archive: Path) -> None:
+        entries = backend.list_entries(archive)  # lista sem senha
+        self.assertTrue(backend.needs_password(entries))
+        with self.assertRaises(backend.PasswordError):
+            backend.extract(archive, self.tmp / "o1")
+        with self.assertRaises(backend.PasswordError):
+            backend.check_password(archive, "errada", entries)
+        backend.check_password(archive, "abc", entries)
+        backend.extract(archive, self.tmp / "o2", password="abc")
+        self.assertEqual((self.tmp / "o2" / "a.txt").read_text(encoding="utf-8"), "segredo")
+
+    def _check_names_encrypted(self, archive: Path) -> None:
+        with self.assertRaises(backend.PasswordError):
+            backend.list_entries(archive)
+        with self.assertRaises(backend.PasswordError):
+            backend.list_entries(archive, "errada")
+        entries = backend.list_entries(archive, "abc")
+        self.assertEqual([e.name for e in entries], ["a.txt"])
+        self.assertTrue(entries[0].encrypted)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_zip(self) -> None:
+        self._check_content_encrypted(self._make("zip"))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_sevenzip(self) -> None:
+        self._check_content_encrypted(self._make("7z"))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_sevenzip_encrypted_names(self) -> None:
+        self._check_names_encrypted(self._make("7z", encrypt_names=True))
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "binários RAR ausentes"
+    )
+    def test_rar(self) -> None:
+        self._check_content_encrypted(self._make("rar"))
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "binários RAR ausentes"
+    )
+    def test_rar_encrypted_names(self) -> None:
+        self._check_names_encrypted(self._make("rar", encrypt_names=True))
+
+    def test_plain_archive_needs_no_password(self) -> None:
+        entries = [backend.Entry("a", 1, False), backend.Entry("d", 0, True)]
+        self.assertFalse(backend.needs_password(entries))
+        backend.check_password(self.tmp / "nada.zip", "x", entries)  # nada a conferir
+
+
 class TestArchiveTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))

@@ -7,6 +7,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Arquivos protegidos por senha**: o Arkivo pede a senha ao abrir um arquivo
+  com nomes criptografados, ou ao extrair, ver, testar ou arrastar itens
+  criptografados. A senha é conferida na hora ("Senha incorreta" pergunta de
+  novo) e fica só na memória, até fechar o arquivo. Antes, esses arquivos
+  não abriam ou a extração falhava sem explicação.
 - **Opções de criação como no WinRAR** no "Novo arquivo": dividir em volumes,
   arquivo sólido, registro de recuperação, criptografar nomes de arquivos,
   testar após compactar e excluir os originais após compactar (só depois de
