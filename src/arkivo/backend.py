@@ -218,10 +218,17 @@ def extract(
     if use_unrar and unrar is not None:
         cmd = [unrar, "x", _UNRAR_OVERWRITE[overwrite], "-y", NO_FILE_LISTS]
         cmd.append(f"-p{password}" if password else "-p-")
-        cmd += ["--", str(src)]
+        cmd += ["--", str(src.absolute())]
         if members:
-            cmd.extend(members)
-        cmd.append(str(dest) + os.sep)
+            # O unrar lê como pasta de destino um nome terminado em "/" OU que
+            # coincida com uma pasta existente no diretório atual; nos dois
+            # casos extraía o arquivo inteiro. Daí a barra removida aqui e a
+            # execução a partir de uma pasta vazia, logo abaixo.
+            cmd.extend(_without_trailing_slash(members))
+        cmd.append(str(dest.absolute()) + os.sep)
+        with tempfile.TemporaryDirectory(prefix="arkivo-unrar-") as empty_cwd:
+            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd)
+        return
     elif tools.sevenzip:
         cmd = [tools.sevenzip, "x", "-y", _SEVENZIP_OVERWRITE[overwrite], f"-o{dest}"]
         cmd.append(f"-p{password}" if password else "-p-")
@@ -269,6 +276,12 @@ def default_extract_dir(archive: str | os.PathLike[str]) -> Path:
             stem = _PART_RE.sub("", name[: -len(suffix)])
             return path.with_name(stem)
     return path.with_name(f"{name}_extraido")
+
+
+def _without_trailing_slash(members: Sequence[str]) -> list[str]:
+    """Nomes internos sem a barra final de pasta (rar/unrar a interpretam mal)."""
+    names = [m.rstrip("/\\") for m in members]
+    return [name for name in names if name]
 
 
 def _selected_entries(entries: Iterable[Entry], members: Sequence[str] | None) -> list[Entry]:
@@ -926,7 +939,12 @@ def remove_from_archive(
     if not members:
         raise ArchiveError("Nenhum item especificado para remover.")
 
-    cmd = [tools.rar, "d", NO_FILE_LISTS, "--", str(src), *members]
+    # "rar d arq.rar pasta/" apaga TODOS os itens (e o próprio arquivo, que
+    # fica vazio): o nome terminado em "/" é lido como caminho, não como item.
+    names = _without_trailing_slash(members)
+    if not names:
+        raise ArchiveError("Nenhum item especificado para remover.")
+    cmd = [tools.rar, "d", NO_FILE_LISTS, "--", str(src), *names]
     _run(cmd, on_progress=on_progress, cancel=cancel)
 
 

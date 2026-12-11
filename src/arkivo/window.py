@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,6 +61,93 @@ class _NestedLevel:
     folder: str
     member: str
     display: str
+
+
+class _ExtractOnDrop(Gdk.ContentProvider):
+    """Conteúdo de um arraste da lista (F16-6): uma lista de arquivos que só é
+    extraída quando o destino (Nautilus, área de trabalho…) pede os dados.
+
+    Assim, começar a arrastar não trava nada nem extrai à toa: a extração
+    roda numa thread no momento em que o usuário solta. O resultado fica em
+    cache, para um segundo pedido do mesmo arraste não extrair de novo.
+    """
+
+    __gtype_name__ = "ArkivoExtractOnDrop"
+    MIME = "text/uri-list"
+
+    def __init__(
+        self,
+        stage: Callable[[], list[Path]],
+        on_start: Callable[[], None] | None = None,
+        on_done: Callable[[str | None], None] | None = None,
+    ) -> None:
+        super().__init__()
+        self._stage = stage
+        self._on_start = on_start
+        self._on_done = on_done
+        self._paths: list[Path] | None = None
+        self._lock = threading.Lock()
+
+    def do_ref_formats(self) -> Gdk.ContentFormats:
+        builder = Gdk.ContentFormatsBuilder()
+        builder.add_mime_type(self.MIME)
+        return builder.to_formats()
+
+    def _staged_paths(self) -> list[Path]:
+        with self._lock:
+            if self._paths is None:
+                self._paths = self._stage()
+            return self._paths
+
+    def do_write_mime_type_async(
+        self, mime_type, stream, _priority, cancellable, callback, data=None
+    ) -> None:
+        task = Gio.Task.new(self, cancellable, callback, data)
+        if mime_type != self.MIME:
+            task.return_error(
+                GLib.Error.new_literal(
+                    Gio.io_error_quark(),
+                    f"Formato não suportado: {mime_type}",
+                    int(Gio.IOErrorEnum.NOT_SUPPORTED),
+                )
+            )
+            return
+        if self._on_start is not None and self._paths is None:
+            self._on_start()
+
+        def finish(paths: list[Path] | None, error: str | None) -> bool:
+            if paths is None:
+                task.return_error(
+                    GLib.Error.new_literal(
+                        Gio.io_error_quark(), error or "", int(Gio.IOErrorEnum.FAILED)
+                    )
+                )
+            else:
+                uris = "".join(Gio.File.new_for_path(str(p)).get_uri() + "\r\n" for p in paths)
+                try:
+                    stream.write_all(uris.encode("utf-8"), cancellable)
+                except GLib.Error as exc:
+                    task.return_error(exc)
+                    error = exc.message
+                else:
+                    task.return_boolean(True)
+            if self._on_done is not None:
+                self._on_done(error)
+            return False
+
+        def worker() -> None:
+            try:
+                paths = self._staged_paths()
+            except Exception as exc:  # erro de extração chega ao usuário
+                log.warning("Falha ao extrair itens arrastados: %s", exc)
+                GLib.idle_add(finish, None, str(exc) or repr(exc))
+            else:
+                GLib.idle_add(finish, paths, None)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def do_write_mime_type_finish(self, result: Gio.AsyncResult) -> bool:
+        return result.propagate_boolean()
 
 
 def _is_archive_name(name: str) -> bool:
@@ -264,6 +352,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self.set_content(self._toasts)
 
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
+        drop.connect("accept", self._on_drop_accept)
         drop.connect("drop", self._on_drop)
         self.add_controller(drop)
 
@@ -529,6 +618,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._view.sort_by_column(self._name_column, Gtk.SortType.ASCENDING)
         self._apply_column_visibility()
         self._install_context_menu()
+
+        # Arrastar itens para fora (F16-6): o gerenciador de arquivos recebe
+        # os itens extraídos, como ao arrastar do WinRAR para o Explorer.
+        self._dragging = False
+        drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+        drag.connect("prepare", self._on_drag_prepare)
+        drag.connect("drag-begin", self._on_drag_begin)
+        drag.connect("drag-end", self._on_drag_end)
+        self._view.add_controller(drag)
 
         # Row activation (double-click / Enter)
         self._view.connect("activate", self._on_row_activated)
@@ -1490,7 +1588,52 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
         self._selection.select_all()
 
+    # ------------------------------------------------- arrastar para fora
+    def _on_drag_prepare(self, _source, _x: float, _y: float) -> Gdk.ContentProvider | None:
+        if self._archive is None or self._busy:
+            return None
+        members = self._selected_members()
+        if not members:
+            return None
+        archive = self._archive
+        return _ExtractOnDrop(
+            lambda: self._views.stage(archive, members),
+            on_start=lambda: self._status_message.set_text(_("Extraindo itens arrastados…")),
+            on_done=self._on_drag_extracted,
+        )
+
+    def _on_drag_extracted(self, error: str | None) -> None:
+        self._status_message.set_text("")
+        if error:
+            self._show_error(_("Erro ao extrair: {error}").format(error=error))
+
+    def _on_drag_begin(self, source: Gtk.DragSource, _drag: Gdk.Drag) -> None:
+        self._dragging = True
+        count = len(self._selected_members())
+        icon = "folder-documents" if count > 1 else "text-x-generic"
+        display = self.get_display()
+        if display is not None:
+            paintable = Gtk.IconTheme.get_for_display(display).lookup_icon(
+                icon, None, 32, self.get_scale_factor(), Gtk.TextDirection.NONE, 0
+            )
+            source.set_icon(paintable, 0, 0)
+
+    def _on_drag_end(self, _source, _drag, _delete: bool) -> None:
+        self._dragging = False
+
+    def _on_drop_accept(self, target: Gtk.DropTarget, drop: Gdk.Drop) -> bool:
+        # Soltar de volta na própria janela adicionaria ao arquivo o que acabou
+        # de sair dele: recusa (o WinRAR também ignora).
+        if self._dragging:
+            return False
+        # Inclui os tipos que o GTK sabe converter (text/uri-list → GdkFileList),
+        # como faz a aceitação padrão do DropTarget.
+        formats = drop.get_formats().union_deserialize_gtypes()
+        return formats.match(target.get_formats())
+
     def _on_drop(self, _target, value: Gdk.FileList, _x: float, _y: float) -> bool:
+        if self._dragging:
+            return False
         paths = [Path(f.get_path()) for f in value.get_files() if f.get_path()]
         if not paths:
             return False

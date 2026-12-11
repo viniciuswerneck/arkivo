@@ -534,6 +534,82 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertTrue(path.is_file())
 
     # ------------------------------------------------- F16-5: arquivo aninhado
+    def _select_names(self, *names: str) -> None:
+        model = self.window._selection
+        self.window._selection.unselect_all()
+        for index in range(model.get_n_items()):
+            if model.get_item(index).name in names:
+                model.select_item(index, False)
+
+    def _drop_data(self, provider) -> list[Path]:
+        """Pede os dados como o gerenciador de arquivos faz ao soltar."""
+        stream = Gio.MemoryOutputStream.new_resizable()
+        result: dict[str, object] = {}
+
+        def done(source, res) -> None:
+            try:
+                result["ok"] = source.write_mime_type_finish(res)
+            except GLib.Error as exc:
+                result["error"] = exc.message
+
+        provider.write_mime_type_async("text/uri-list", stream, GLib.PRIORITY_DEFAULT, None, done)
+        self.assertTrue(_pump_until(lambda: bool(result)))
+        if "error" in result:
+            raise AssertionError(result["error"])
+        stream.close()
+        text = bytes(stream.steal_as_bytes().get_data()).decode("utf-8")
+        return [Path(Gio.File.new_for_uri(uri).get_path()) for uri in text.split("\r\n") if uri]
+
+    def test_drag_out_extracts_only_when_dropped(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        self.window._enter_directory("pasta/")
+        self._select_names("pasta/a.txt", "pasta/b.txt")
+
+        provider = self.window._on_drag_prepare(None, 0, 0)
+        self.assertIsNotNone(provider)
+        self.assertIn("text/uri-list", provider.ref_formats().to_string())
+        # Começar a arrastar não extrai nada.
+        self.assertEqual(self.window._views.modified(), [])
+        root = self.window._views._root
+        self.assertTrue(root is None or not any(root.iterdir()))
+
+        paths = self._drop_data(provider)
+        self.assertEqual(sorted(p.name for p in paths), ["a.txt", "b.txt"])
+        self.assertEqual({p.read_text(encoding="utf-8") for p in paths}, {"a", "b"})
+        # Um segundo pedido do mesmo arraste reaproveita a extração.
+        self.assertEqual(self._drop_data(provider), paths)
+        self.assertEqual(self.window._status_message.get_text(), "")
+
+    def test_drag_out_needs_selection(self) -> None:
+        self._load_samples()
+        self.window._selection.unselect_all()
+        self.assertIsNone(self.window._on_drag_prepare(None, 0, 0))
+
+    def test_drag_out_error_is_shown(self) -> None:
+        self._load_samples()
+        self._select_names("raiz.txt")
+        provider = self.window._on_drag_prepare(None, 0, 0)
+        with (
+            mock.patch.object(
+                self.window._views, "stage", side_effect=backend.ArchiveError("quebrado")
+            ),
+            mock.patch.object(self.window, "_show_error") as show,
+            self.assertRaises(AssertionError),
+        ):
+            self._drop_data(provider)
+        show.assert_called_once()
+        self.assertIn("quebrado", show.call_args.args[0])
+
+    def test_drop_of_own_drag_is_ignored(self) -> None:
+        self._load_samples()
+        self.window._dragging = True
+        files = Gdk.FileList.new_from_list([Gio.File.new_for_path(str(self.tmp / "x.txt"))])
+        with mock.patch.object(self.window, "_handle_dropped_paths") as handle:
+            self.assertFalse(self.window._on_drop(None, files, 0, 0))
+        handle.assert_not_called()
+
     def _nested_sample(self) -> Path:
         inner = self.tmp / "inner.zip"
         _make_zip(inner, [("dentro.txt", "dentro"), ("d/funda.txt", "funda")])

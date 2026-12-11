@@ -26,7 +26,7 @@ e reutilização por CLI futura.
 | `app.py` | registra app id, ações globais, abre arquivo vindo do SO | lógica de arquivo |
 | `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |
 | `backend.py` | montar comandos, parsear saída, validar caminhos | tocar em widgets |
-| `viewer.py` | cópias de "Ver", detectar edição, gravar de volta (`ViewSession`) | tocar em widgets |
+| `viewer.py` | cópias de "Ver", detectar edição, gravar de volta, extração para arrastar (`ViewSession`) | tocar em widgets |
 | `extract_dialog.py` | diálogo de destino + sobrescrita | extrair (só coleta a configuração) |
 
 ## 3. API interna

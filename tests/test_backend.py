@@ -35,6 +35,18 @@ class RarRoundTripTest(unittest.TestCase):
         os.chdir(self.old_cwd)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    def test_folder_member_with_trailing_slash(self) -> None:
+        backend.create_archive(self.archive, ["docs", "imagem.bin"], level=1)
+        out = self.tmp / "out"
+        backend.extract(self.archive, out, members=["docs/"])
+        self.assertTrue((out / "docs" / "nota.txt").is_file())
+        self.assertFalse((out / "imagem.bin").exists())
+
+        backend.remove_from_archive(self.archive, ["docs/"])
+        self.assertTrue(self.archive.is_file())
+        names = [e.name for e in backend.list_entries(self.archive)]
+        self.assertEqual(names, ["imagem.bin"])
+
     def test_create_list_extract(self) -> None:
         backend.create_archive(self.archive, ["docs", "imagem.bin"], level=1)
         self.assertTrue(self.archive.is_file())
@@ -175,6 +187,45 @@ class CompressedTarTest(unittest.TestCase):
         with self.assertRaises(backend.UnsafeEntryError):
             backend.extract(archive, self.tmp / "dest")
         self.assertFalse((self.tmp / "fora.txt").exists())
+
+
+class FolderMemberSlashTest(unittest.TestCase):
+    """Nome de pasta com "/" final: o unrar extraía tudo e o "rar d" apagava
+    tudo (e o próprio arquivo, que ficava vazio)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.archive = self.tmp / "a.rar"
+        self.archive.write_bytes(b"Rar!\x1a\x07\x01\x00")
+
+    def _command(self, call, *args, **kwargs) -> list[str]:
+        tools = backend.Toolset(unrar="unrar", rar="rar", sevenzip=None)
+        with (
+            unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+            unittest.mock.patch.object(backend, "_run") as run,
+        ):
+            call(*args, **kwargs)
+        self.last_cwd = run.call_args.kwargs.get("cwd")
+        return run.call_args.args[0]
+
+    def test_extract_strips_trailing_slash(self) -> None:
+        cmd = self._command(backend.extract, self.archive, self.tmp / "o", members=["pasta/"])
+        self.assertEqual(cmd[cmd.index("--") + 2], "pasta")
+        self.assertNotIn("pasta/", cmd)
+        # Nome igual a uma pasta do diretório atual também virava destino:
+        # o unrar roda numa pasta vazia, com caminhos absolutos.
+        self.assertIsNotNone(self.last_cwd)
+        self.assertTrue(Path(cmd[-1]).is_absolute())
+        self.assertTrue(Path(cmd[cmd.index("--") + 1]).is_absolute())
+
+    def test_remove_strips_trailing_slash(self) -> None:
+        cmd = self._command(backend.remove_from_archive, self.archive, ["pasta/", "x.txt"])
+        self.assertEqual(cmd[cmd.index("--") + 2 :], ["pasta", "x.txt"])
+
+    def test_remove_rejects_only_slashes(self) -> None:
+        with self.assertRaises(backend.ArchiveError):
+            self._command(backend.remove_from_archive, self.archive, ["/"])
 
 
 class FormatSizeTest(unittest.TestCase):

@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 13 | **7** |
+| 11 | Robustez do núcleo (P0) | 14 | **8** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **5** |
-| **Total** | | **104** | **77 (74%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **6** |
+| **Total** | | **105** | **79 (75%)** |
 
 ---
 
@@ -296,6 +296,16 @@ Regras:
     Ver/Excluir/Propriedades não reagiam ao clique. Coberto por
     `test_action_states_*` em `tests/test_ui.py`. Adicionar ainda abre
     "Novo arquivo"; adicionar ao arquivo aberto é a F16-1.
+- [x] **F11-14** Extrair uma pasta de um RAR não pode extrair o arquivo inteiro
+  - Aceite: extrair só `pasta` ou `pasta/` grava apenas essa pasta, mesmo com
+    uma pasta de mesmo nome no diretório atual; `rar d … pasta/` não apaga o resto
+  - ✅ Achado na F16-6. O `unrar x` lê como pasta de destino um nome terminado
+    em `/` ou igual a uma pasta existente no diretório atual (com o app aberto
+    na pasta pessoal, extrair `Documentos` de um RAR extraía tudo). Agora o
+    unrar roda numa pasta vazia, com caminhos absolutos, e os nomes vão sem a
+    barra final; o `rar d` também (com `pasta/` ele apagava todos os itens e o
+    próprio `.rar`). Coberto por `FolderMemberSlashTest` e
+    `test_folder_member_with_trailing_slash`.
 
 ---
 
@@ -413,8 +423,13 @@ Regras:
     o Arkivo oferece gravá-lo no externo. Fechar, abrir outro arquivo ou sair
     desfazem os níveis um a um. Extrair aqui/para “nome/” a partir de um
     aninhado usa a pasta do arquivo externo, nunca a cópia temporária.
-- [ ] **F16-6** Arrastar da lista para o gerenciador de arquivos
+- [x] **F16-6** Arrastar da lista para o gerenciador de arquivos
   - Aceite: soltar itens numa pasta do Nautilus extrai os itens ali
+  - Arrastar oferece `text/uri-list` com extração preguiçosa: nada é extraído
+    ao começar a arrastar; quando o destino pede os dados (ao soltar), os itens
+    são extraídos numa thread para a pasta da sessão e o gerenciador copia só
+    eles, sem as pastas de cima. Soltar de volta na própria janela é ignorado.
+  - ✅ Confirmado arrastando para o Nautilus.
 - [ ] **F16-7** Parâmetros de criação como no WinRAR
   - Aceite: volumes (`-v`), sólido (`-s`), registro de recuperação (`-rr`),
     criptografar nomes (`-hp`), excluir originais após compactar e testar
@@ -479,3 +494,5 @@ Regras:
 | 2026-12-11 | — | **F16-3**: "Extrair para “nome/”" na barra de menus, no menu de contexto, na CLI (`--extract-to-folder`) e no Nautilus. 139 testes. |
 | 2026-12-11 | — | **F16-4**: "Ver" extrai em thread, mantém a cópia até fechar o arquivo e oferece gravar edições de volta no arquivo (antes apagava em 30 s e travava a janela). `Ctrl+Q` passa pela confirmação. 154 testes. |
 | 2026-12-11 | — | **F16-5**: arquivos compactados dentro de outros abrem na própria janela, com subir voltando ao externo e oferta de gravar alterações nele. 162 testes. |
+| 2026-12-11 | — | **F11-14**: extrair uma pasta de um RAR extraía o arquivo inteiro quando havia uma pasta de mesmo nome no diretório atual, e `rar d` com `pasta/` apagava todos os itens. Achado na F16-6. 173 testes. |
+| 2026-12-11 | — | **F16-6**: arrastar itens da lista para o gerenciador de arquivos extrai esses itens no destino, só ao soltar e em segundo plano. Confirmado no Nautilus. 173 testes. |

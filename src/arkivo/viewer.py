@@ -79,6 +79,34 @@ class ViewSession:
             self._items[key] = item
         return path
 
+    def stage(
+        self, archive: Path, members: list[str], *, password: str | None = None
+    ) -> list[Path]:
+        """Extrai ``members`` para uma pasta nova da sessão (F16-6, arrastar).
+
+        Devolve o caminho de cada item extraído, para o gerenciador de arquivos
+        copiar só esses itens (sem as pastas de cima, como no WinRAR). Não entra
+        na detecção de edição: é uma cópia de passagem, apagada com a sessão.
+        """
+        dest = self._root_dir() / uuid.uuid4().hex[:12]
+        backend.extract(
+            Path(archive).expanduser(),
+            dest,
+            password=password,
+            members=members,
+            overwrite="overwrite",
+        )
+        paths: list[Path] = []
+        for member in members:
+            name = member.replace("\\", "/").rstrip("/")
+            path = dest / PurePosixPath(name)
+            if name and (path.exists() or path.is_symlink()) and path not in paths:
+                paths.append(path)
+        if not paths:
+            shutil.rmtree(dest, ignore_errors=True)
+            raise backend.ArchiveError("Nenhum dos itens foi encontrado no arquivo.")
+        return paths
+
     def modified(self, archive: Path | None = None) -> list[OpenedItem]:
         """Cópias alteradas desde a extração (ou desde a última resposta)."""
         wanted = Path(archive).expanduser().resolve() if archive is not None else None

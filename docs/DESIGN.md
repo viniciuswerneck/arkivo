@@ -97,6 +97,8 @@ mudança de seleção; coberto por `tests/test_ui.py`); tooltip sempre com
 - Duplo clique: pasta → navegar; arquivo compactado → abrir na janela (subir na
   raiz volta ao externo); outro arquivo → "Ver".
 - `Enter` = duplo clique; `Backspace` = subir um nível dentro do arquivo.
+- Arrastar da lista para fora = extrair os itens no destino (extração só ao
+  soltar); soltar de volta na própria janela é ignorado.
 
 ## 6. Barra de status
 

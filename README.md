@@ -38,7 +38,7 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | 📂 **Abrir / Listar** | ✅ | RAR, ZIP, 7z, tar, tar.gz, tar.bz2, tar.xz — drag & drop ou `Ctrl+O` |
 | 📤 **Extrair** | ✅ | Pasta destino, progresso, cancelamento, extração parcial (seleção) |
 | 📦 **Criar** | ✅ | RAR (via `rar`), ZIP/7z/tar.* (via `7z`), nível 0–5, senha, múltiplas origens |
-| ➕ **Adicionar** | ✅ | `Alt+A` ou arrastar para a janela grava no arquivo aberto (RAR, ZIP, 7z), na pasta atual |
+| ➕ **Adicionar** | ✅ | `Alt+A` ou arrastar para a janela grava no arquivo aberto (RAR, ZIP, 7z), na pasta atual; arrastar da lista para o gerenciador de arquivos extrai ali |
 | 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
 | 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe; arquivos compactados dentro de outros abrem na mesma janela |
 | 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |

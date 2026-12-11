@@ -35,6 +35,8 @@ _(captura de tela do assistente de instalação)_
 - Crie um arquivo: clique em **Adicionar** (ou `Ctrl+N`).
 - Adicione a um arquivo aberto: **Adicionar** (`Alt+A`) ou arraste arquivos e
   pastas para a janela. Eles vão para a pasta interna em que você está.
+- Arraste itens da lista para uma pasta do gerenciador de arquivos (ou para a
+  área de trabalho) para extraí-los ali.
 - Extraia: selecione itens e clique em **Extrair para** (ou `Alt+E`). Escolha a
   pasta de destino e o que fazer com arquivos que já existem; por padrão o
   Arkivo pergunta antes de sobrescrever qualquer coisa.

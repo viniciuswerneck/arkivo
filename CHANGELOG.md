@@ -7,6 +7,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Arrastar itens da lista para o gerenciador de arquivos** extrai esses
+  itens onde forem soltos, como arrastar do WinRAR para o Explorer. A extração
+  só acontece ao soltar (em segundo plano), e só os itens arrastados chegam ao
+  destino, sem as pastas de cima.
 - **Abrir um arquivo compactado que está dentro de outro**, como no WinRAR:
   duplo clique num `.zip`/`.rar`/`.7z` interno o abre na própria janela, com
   o endereço `externo.zip › pasta/interno.zip`. Subir (ou `Backspace`) na raiz
@@ -42,6 +46,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Extrair uma pasta de um RAR podia extrair o arquivo inteiro**: o `unrar`
+  tratava o nome como pasta de destino quando ele terminava em `/` ou
+  coincidia com uma pasta do diretório atual (por exemplo, `Documentos` com o
+  app aberto na pasta pessoal). Pelo mesmo motivo, excluir `pasta/` de um RAR
+  apagava todos os itens e o próprio arquivo.
 - **"Ver" apagava a cópia temporária em 30 segundos**, mesmo com o programa
   ainda lendo o arquivo, e travava a janela durante a extração. Agora extrai
   em segundo plano e só apaga ao fechar o arquivo ou o app.

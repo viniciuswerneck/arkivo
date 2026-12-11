@@ -114,3 +114,38 @@ class ViewSessionTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StageTest(unittest.TestCase):
+    """Extração de passagem para arrastar itens para fora (F16-6)."""
+
+    def setUp(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-viewer-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.session = ViewSession(root=self.tmp / "sessao")
+        self.addCleanup(self.session.cleanup)
+        self.archive = self.tmp / "a.zip"
+        with zipfile.ZipFile(self.archive, "w") as zf:
+            zf.writestr("raiz.txt", "raiz")
+            zf.writestr("pasta/nota.txt", "nota")
+            zf.writestr("pasta/sub/funda.txt", "funda")
+
+    def test_returns_each_item_without_parent_folders(self) -> None:
+        paths = self.session.stage(self.archive, ["pasta/nota.txt", "pasta/sub/"])
+        self.assertEqual([p.name for p in paths], ["nota.txt", "sub"])
+        self.assertEqual(paths[0].read_text(encoding="utf-8"), "nota")
+        self.assertEqual((paths[1] / "funda.txt").read_text(encoding="utf-8"), "funda")
+        self.assertFalse((paths[0].parent.parent / "raiz.txt").exists())
+        self.assertTrue(paths[0].is_relative_to(self.tmp / "sessao"))
+
+    def test_is_not_tracked_as_viewed(self) -> None:
+        path = self.session.stage(self.archive, ["raiz.txt"])[0]
+        _touch_later(path, "mudou")
+        self.assertEqual(self.session.modified(), [])
+
+    def test_missing_member_raises_and_leaves_nothing(self) -> None:
+        with self.assertRaises(backend.ArchiveError):
+            self.session.stage(self.archive, ["nao-existe.txt"])
+        self.assertEqual(list((self.tmp / "sessao").iterdir()), [])
