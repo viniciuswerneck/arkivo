@@ -28,6 +28,13 @@ class ParseArgsTest(unittest.TestCase):
         self.assertTrue(kwargs["extract_mode"])
         self.assertEqual(kwargs["cli_files"], ["/tmp/x.rar"])
 
+    def test_extract_to_folder(self) -> None:
+        kwargs, remaining = _parse_args(["arkivo", "--extract-to-folder", "/tmp/x.rar"])
+        self.assertTrue(kwargs["extract_to_folder"])
+        self.assertFalse(kwargs["extract_here"])
+        self.assertEqual(kwargs["cli_files"], ["/tmp/x.rar"])
+        self.assertEqual(remaining, [])
+
     def test_normal_open(self) -> None:
         kwargs, remaining = _parse_args(["arkivo", "/tmp/x.rar"])
         self.assertFalse(kwargs["create_mode"])

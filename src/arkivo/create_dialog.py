@@ -189,9 +189,7 @@ class CreateArchiveDialog(Adw.AlertDialog):
         self.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
         self.set_close_response("cancel")
 
-    def set_initial(
-        self, destination: str | None = None, sources: list[str] | None = None
-    ) -> None:
+    def set_initial(self, destination: str | None = None, sources: list[str] | None = None) -> None:
         """Prefill the dialog from a CLI/extension invocation."""
         if destination:
             self._dest_row.set_text(destination)

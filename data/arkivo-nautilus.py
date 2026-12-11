@@ -19,6 +19,29 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+# Extensões removidas para obter o nome da pasta em "Extrair para “nome/”".
+# Mantém o mesmo resultado de ``arkivo.backend.default_extract_dir`` (a
+# extensão roda dentro do Nautilus e não importa o pacote do Arkivo).
+_ARCHIVE_SUFFIXES = (
+    ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".tbz", ".txz",
+    ".rar", ".zip", ".7z", ".tar", ".gz", ".bz2", ".xz",
+)
+
+
+def _folder_name(path: str) -> str:
+    """``backup.rar`` → ``backup``; ``filme.part1.rar`` → ``filme``."""
+    name = Path(path).name
+    lowered = name.lower()
+    for suffix in _ARCHIVE_SUFFIXES:
+        if lowered.endswith(suffix) and len(name) > len(suffix):
+            stem = name[: -len(suffix)]
+            head, dot, tail = stem.rpartition(".")
+            if dot and tail.lower().startswith("part") and tail[4:].isdigit():
+                stem = head
+            return stem
+    return f"{name}_extraido"
+
+
 # Versões da API do Nautilus suportadas, da mais nova para a mais antiga.
 NAUTILUS_API_VERSIONS = ("4.1", "4.0", "3.0")
 
@@ -137,6 +160,12 @@ if Nautilus is not None and GObject is not None:
                 cmd = self._get_arkivo_cmd() + ["--extract-here", str(p)]
                 subprocess.Popen(cmd, start_new_session=True)
 
+        def _on_extract_to_folder(self, _menu: Any, files: list) -> None:
+            """Handle 'Extrair para “nome/”' action."""
+            for path in self._get_selected_paths(files):
+                cmd = self._get_arkivo_cmd() + ["--extract-to-folder", str(path)]
+                subprocess.Popen(cmd, start_new_session=True)
+
         def _on_extract_to(self, _menu: Any, files: list) -> None:
             """Handle 'Extrair para… com Arkivo' action."""
             paths = self._get_selected_paths(files)
@@ -191,6 +220,20 @@ if Nautilus is not None and GObject is not None:
                     "arkivo",
                 )
                 item.connect("activate", self._on_extract_here, files)
+                items.append(item)
+
+                # Extrair para “nome/” (o atalho mais usado do WinRAR no Explorer)
+                if len(paths) == 1:
+                    label = f"Extrair para “{_folder_name(paths[0])}/”"
+                else:
+                    label = "Extrair cada um para sua pasta"
+                item = self._menu_item(
+                    "Arkivo::ExtractToFolder",
+                    label,
+                    "Extrai em uma pasta com o nome do arquivo, ao lado dele",
+                    "arkivo",
+                )
+                item.connect("activate", self._on_extract_to_folder, files)
                 items.append(item)
 
                 # Extrair para… com Arkivo

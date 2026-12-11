@@ -31,6 +31,7 @@ class ArkivoApplication(Adw.Application):
         self._create_mode = kwargs.pop("create_mode", False)
         self._extract_here = kwargs.pop("extract_here", False)
         self._extract_mode = kwargs.pop("extract_mode", False)
+        self._extract_to_folder = kwargs.pop("extract_to_folder", False)
         self._create_destination = kwargs.pop("create_destination", None)
         self._cli_files = kwargs.pop("cli_files", [])
 
@@ -39,6 +40,15 @@ class ArkivoApplication(Adw.Application):
             flags=Gio.ApplicationFlags.HANDLES_OPEN,
         )
         self.connect("startup", self._on_startup)
+        self.connect("shutdown", self._on_shutdown)
+
+    def _on_shutdown(self, _app: Adw.Application) -> None:
+        # Encerramento sem fechar a janela (ex.: fim da sessão): não deixar
+        # cópias de "Ver" no /tmp.
+        for window in self.get_windows():
+            views = getattr(window, "_views", None)
+            if views is not None:
+                views.cleanup()
 
     def _on_startup(self, _app: Adw.Application) -> None:
         Adw.StyleManager.get_default()
@@ -70,6 +80,10 @@ class ArkivoApplication(Adw.Application):
             for path in self._cli_files:
                 window.load_archive(Path(path))
                 window._extract_here()
+        elif self._extract_to_folder and self._cli_files:
+            for path in self._cli_files:
+                window.load_archive(Path(path))
+                window._extract_to_folder()
         elif self._extract_mode and self._cli_files:
             for path in self._cli_files:
                 window.load_archive(Path(path))
@@ -87,7 +101,10 @@ class ArkivoApplication(Adw.Application):
         if not getattr(self, "_splash_shown", False):
             self._splash_shown = True
             if SPLASH_PATH.exists() and not (
-                self._create_mode or self._extract_here or self._extract_mode
+                self._create_mode
+                or self._extract_here
+                or self._extract_mode
+                or self._extract_to_folder
             ):
                 show_splash(self, str(SPLASH_PATH), duration_ms=1800)
                 # Apresenta a janela após o splash
@@ -113,6 +130,7 @@ def _parse_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
         "create_mode": False,
         "extract_here": False,
         "extract_mode": False,
+        "extract_to_folder": False,
         "create_destination": None,
         "cli_files": [],
     }
@@ -126,6 +144,8 @@ def _parse_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
             kwargs["extract_here"] = True
         elif arg == "--extract":
             kwargs["extract_mode"] = True
+        elif arg == "--extract-to-folder":
+            kwargs["extract_to_folder"] = True
         elif arg == "--destination":
             i += 1
             if i < len(argv):

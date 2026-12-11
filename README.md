@@ -38,14 +38,15 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | 📂 **Abrir / Listar** | ✅ | RAR, ZIP, 7z, tar, tar.gz, tar.bz2, tar.xz — drag & drop ou `Ctrl+O` |
 | 📤 **Extrair** | ✅ | Pasta destino, progresso, cancelamento, extração parcial (seleção) |
 | 📦 **Criar** | ✅ | RAR (via `rar`), ZIP/7z/tar.* (via `7z`), nível 0–5, senha, múltiplas origens |
+| ➕ **Adicionar** | ✅ | `Alt+A` ou arrastar para a janela grava no arquivo aberto (RAR, ZIP, 7z), na pasta atual |
 | 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
-| 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe |
-| 👁 **Ver arquivo** | ✅ | `Alt+V` extrai para temp + abre com `xdg-open` |
+| 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe; arquivos compactados dentro de outros abrem na mesma janela |
+| 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |
 | ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
 | ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
 | 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
 | 📋 **Fila de tarefas** | ✅ | Extração e criação em fila, painel retrátil, cancelar individual/todas, progresso por tarefa, histórico |
-| 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para… e compactar (extensão detecta a API 3.x/4.x) |
+| 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para “nome/”, extrair para… e compactar (extensão detecta a API 3.x/4.x) |
 | 🖥 **Instalação** | ✅ | `install.sh` por usuário (`~/.local`) e pacote `.deb`; detecta runtime do Nautilus e instala dependências por distro |
 
 ---

@@ -33,10 +33,19 @@ _(captura de tela do assistente de instalação)_
 
 - Abra um arquivo: `arkivo arquivo.rar` ou duplo-clique no gerenciador de arquivos.
 - Crie um arquivo: clique em **Adicionar** (ou `Ctrl+N`).
-- Extraia: selecione itens e clique em **Extrair para** (ou `Alt+E`).
+- Adicione a um arquivo aberto: **Adicionar** (`Alt+A`) ou arraste arquivos e
+  pastas para a janela. Eles vão para a pasta interna em que você está.
+- Extraia: selecione itens e clique em **Extrair para** (ou `Alt+E`). Escolha a
+  pasta de destino e o que fazer com arquivos que já existem; por padrão o
+  Arkivo pergunta antes de sobrescrever qualquer coisa.
 - Teste integridade: **Testar** (ou `Alt+T`).
 - Veja propriedades de um item: selecione **um** arquivo e use o menu de contexto → **Propriedades** (nome, tamanho, compactado, método, CRC32 e data em duas colunas).
 - Navegue em pastas internas: duplo-clique para entrar, `Backspace` para subir.
+  Um arquivo compactado dentro de outro também abre com duplo-clique; na raiz
+  dele, `Backspace` volta ao arquivo externo.
+- Abra um item no aplicativo padrão com duplo-clique ou **Ver** (`Alt+V`). Se
+  você editar e salvar, ao voltar para o Arkivo ele pergunta se deve atualizar
+  o arquivo compactado. As cópias temporárias são apagadas ao fechar o arquivo.
 
 ![Menu Arquivo → Abrir](assets/manual/file-menu-open.png)
  _(captura de tela do menu Arquivo → Abrir...)_
@@ -81,6 +90,7 @@ A criação de RAR requer o binário `rar` no sistema (trialware, não redistrib
 Clique com o botão direito em arquivos/pastas para:
 - Compactar com Arkivo
 - Extrair aqui com Arkivo
+- Extrair para “nome/” (pasta com o nome do arquivo, ao lado dele)
 - Extrair para… com Arkivo
 - Abrir com Arkivo
 

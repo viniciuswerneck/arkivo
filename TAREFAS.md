@@ -2,7 +2,7 @@
 
 > **Fonte da verdade do progresso.** Toda tarefa concluída deve ser marcada aqui
 > **na mesma alteração** que a implementa, junto com o `CHANGELOG.md`.
-> Última atualização: **2026-11-14** · versão atual: **v1.2.1**
+> Última atualização: **2026-12-11** · versão atual: **v1.2.1**
 
 ## Como marcar
 
@@ -33,11 +33,12 @@ Regras:
 | 7 | Empacotamento e distribuição | 5 | **5** |
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
-| 10 | Correções pós-1.2.0 | 1 | **1** |
-| 11 | Robustez do núcleo (P0) | 9 | **3** |
+| 10 | Correções pós-1.2.0 | 2 | **2** |
+| 11 | Robustez do núcleo (P0) | 13 | **7** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| **Total** | | **87** | **67 (77%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **5** |
+| **Total** | | **104** | **77 (74%)** |
 
 ---
 
@@ -202,6 +203,12 @@ Regras:
     Nautilus 50.2.2 confirmando `nautilus_python_load_file: arkivo-nautilus`
     e `nautilus_python_object_get_type: ArkivoExtension` — o menu de contexto
     com "Extrair aqui com Arkivo" está ativo.
+- [x] **F10-2** Criar, listar e extrair `.tar.gz`/`.tar.bz2`/`.tar.xz`
+  - Aceite: arquivo criado pelo diálogo abre mostrando o conteúdo do tar e
+    extrai idêntico ao original; cancelar não deixa arquivo parcial
+  - ✅ `tarfile` da biblioteca padrão no lugar do `7z` (que falhava com
+    `E_INVALIDARG` ao criar e listava só `x.tar` ao abrir); 6 testes em
+    `tests/test_backend.py::CompressedTarTest`
 
 ---
 
@@ -257,6 +264,38 @@ Regras:
 - [ ] **F11-9** CLI: todos os arquivos e opções inválidas
   - Aceite: `arkivo --extract-here a.zip b.zip` extrai os dois uma vez cada;
     opção inválida imprime o uso e sai com código ≠ 0
+- [x] **F11-10** Fila de tarefas consistente ao cancelar
+  - Aceite: cancelar a tarefa em execução não inicia a próxima antes de o
+    worker terminar; a tarefa continua `cancelled` (não vira `error`); nunca
+    há duas tarefas `running` com limite 1; `cancel_all` não inicia nada depois
+  - ✅ Só `finish_task` libera a fila; avisos atrasados são ignorados e a
+    janela garante `finish_task` mesmo se o worker levantar outra exceção.
+    Coberto por `tests/test_task_queue.py`. O processo cancelado ainda só
+    para na próxima linha de saída (resolver em F11-8).
+- [x] **F11-11** Nomes internos não podem virar opções dos binários
+  - Aceite: extrair seletivamente itens chamados `-oX` e `@lista` de um ZIP e
+    de um RAR grava os dois no destino; compactar um arquivo chamado `-sdel`
+    o inclui no arquivo e não apaga a origem
+  - ✅ Antes, compactar um arquivo chamado `-sdel` com 7z **apagava a
+    origem**. Agora todo comando do 7z usa `--` e todo comando do rar/unrar
+    usa `-@` (no unrar, `@nome` é lido como lista mesmo depois de `--`).
+- [x] **F11-12** Comentário de arquivo RAR funcionando
+  - Aceite: `set_comment` seguido de `get_comment` devolve o texto gravado,
+    com teste; hoje `rar c -z@<tmp>` procura um arquivo chamado `@<tmp>` e falha
+  - ✅ Gravar usa `-z<arquivo>`; ler usa `rar cw` (texto exato, UTF-8) ou,
+    só com `unrar`, o bloco "Archive comment:" de `unrar lt`. Antes a leitura
+    sempre vinha vazia. Coberto por `RarCommentTest` (acentos, linhas em
+    branco, substituição e modo só-`unrar`).
+- [x] **F11-13** Ações principais habilitadas quando aplicáveis
+  - Aceite: teste de UI verifica, sem arquivo e com arquivo aberto + seleção,
+    o estado de Adicionar, Ver, Localizar, Ícones grandes e Coluna: …; nenhuma
+    ação real é substituída por placeholder de `FUTURE_ACTIONS`
+  - ✅ Adicionar, Ver, Localizar, Ícones grandes e Coluna: … ficavam sempre
+    cinza ("add" era sobrescrita pelo placeholder e as demais caíam num
+    padrão `False`). Mudar a seleção também não recalculava os estados, então
+    Ver/Excluir/Propriedades não reagiam ao clique. Coberto por
+    `test_action_states_*` em `tests/test_ui.py`. Adicionar ainda abre
+    "Novo arquivo"; adicionar ao arquivo aberto é a F16-1.
 
 ---
 
@@ -316,6 +355,86 @@ Regras:
 
 ---
 
+## Fase 16 — Paridade de fluxo com o WinRAR (P1)
+
+> Origem: análise de 2026-12-11. O visual já segue o WinRAR; faltam os fluxos
+> que quem vem dele repete todo dia. Absorve F14-2 (política de sobrescrita).
+> Senha ao abrir/extrair/testar é a F11-6; multivolume é a F14-4.
+
+- [x] **F16-1** Adicionar ao arquivo aberto
+  - Aceite: com um arquivo aberto, `Alt+A` e soltar arquivos na janela
+    adicionam ao arquivo (RAR via `rar a`, ZIP/7z via `7z a`) e recarregam a
+    lista; sem arquivo aberto, soltar um arquivo compactado continua abrindo-o
+  - ✅ `Alt+A` pergunta "Arquivos…" ou "Pastas…"; soltar na janela pede
+    confirmação. Os itens vão para a **pasta interna atual** (`rar -ap`; no
+    7z, links simbólicos num diretório temporário) e recarregar mantém a
+    pasta. Sem arquivo aberto, soltar outra coisa abre "Novo arquivo" com os
+    itens. Tar comprimido não aceita acréscimo (ação desabilitada). Achado no
+    caminho: pastas de `.7z` eram listadas como arquivos — corrigido.
+- [x] **F16-2** Diálogo "Caminho e opções de extração"
+  - Aceite: `Alt+E` mostra destino + sobrescrita (perguntar, sobrescrever,
+    pular, renomear); o padrão é **perguntar**; nenhum arquivo existente é
+    sobrescrito sem confirmação
+  - ✅ Novo `extract_dialog.py`: destino padrão `<pasta do arquivo>/<nome>`
+    e "Arquivos existentes" (Perguntar/Sobrescrever/Pular/Renomear).
+    "Perguntar" calcula os conflitos pela listagem já carregada e pergunta
+    uma vez para todos ("Pular" é o padrão); sem conflito, extrai em modo
+    pular. "Extrair aqui" (janela, CLI e Nautilus) também pergunta. Backend:
+    `extract(..., overwrite=)` (`unrar -o+/-o-/-or`, `7z -aoa/-aos/-aou`,
+    tar manual) e `find_conflicts`. Os testes de UI deixaram de gravar no
+    histórico real de tarefas do usuário.
+- [x] **F16-3** "Extrair para `<nome>/`"
+  - Aceite: na janela, no menu de contexto e no Nautilus; cria a pasta com o
+    nome do arquivo sem extensão; se a pasta já existe, extrai dentro dela
+    (como o WinRAR) e nenhum arquivo é sobrescrito sem confirmação
+  - ✅ Menu Comandos e menu de contexto mostram "Extrair para “nome/”" com o
+    nome do arquivo aberto; `--extract-to-folder` na CLI; no Nautilus o item
+    vem logo após "Extrair aqui" ("Extrair cada um para sua pasta" com
+    vários). Conflitos usam a pergunta da F16-2. Teste garante que o nome da
+    pasta no Nautilus é o mesmo de `default_extract_dir`.
+- [x] **F16-4** Ver/abrir item sem perder edições
+  - Aceite: extração em thread; o temporário só é apagado ao fechar o arquivo
+    ou o app; se o item foi modificado, pergunta se deve atualizar o arquivo
+  - ✅ Novo `viewer.py` (`ViewSession`, sem GTK): cópias por (arquivo, item),
+    reabrir reaproveita a cópia, edição detectada por mtime+tamanho e gravada
+    de volta no mesmo caminho interno via `add_to_archive`. A janela pergunta
+    ao voltar o foco, ao fechar/trocar de arquivo e ao fechar a janela
+    (segura o fechamento até a resposta). Abre com `Gio.AppInfo` em vez de
+    `xdg-open`. Achado no caminho: `Ctrl+Q` encerrava o app sem passar pelo
+    fechamento da janela — agora fecha a janela. Tar não pode ser atualizado:
+    o usuário recebe o caminho da cópia editada.
+- [x] **F16-5** Abrir arquivo compactado dentro de outro
+  - Aceite: duplo clique em um `.zip`/`.rar` interno o abre na janela, com
+    "subir" voltando ao arquivo externo
+  - ✅ Duplo clique/Ver num `.zip`/`.rar`/`.7z`/tar interno abre na janela
+    (extração em thread, cópia da sessão de "Ver"); o endereço mostra
+    `externo.zip › pasta/interno.zip`; subir/Backspace na raiz do interno
+    volta à pasta de onde ele foi aberto. Se o interno foi alterado, ao voltar
+    o Arkivo oferece gravá-lo no externo. Fechar, abrir outro arquivo ou sair
+    desfazem os níveis um a um. Extrair aqui/para “nome/” a partir de um
+    aninhado usa a pasta do arquivo externo, nunca a cópia temporária.
+- [ ] **F16-6** Arrastar da lista para o gerenciador de arquivos
+  - Aceite: soltar itens numa pasta do Nautilus extrai os itens ali
+- [ ] **F16-7** Parâmetros de criação como no WinRAR
+  - Aceite: volumes (`-v`), sólido (`-s`), registro de recuperação (`-rr`),
+    criptografar nomes (`-hp`), excluir originais após compactar e testar
+    após compactar, cada um com teste do comando gerado
+- [ ] **F16-8** Excluir e adicionar em ZIP e 7z
+  - Aceite: `Del` e Adicionar funcionam em ZIP/7z via `7z d`/`7z a`
+- [ ] **F16-9** Renomear dentro do arquivo (`F2`)
+  - Aceite: RAR via `rar rn`, ZIP/7z via `7z rn`; a lista reflete o novo nome
+- [ ] **F16-10** Informações do arquivo compactado (`Alt+I`)
+  - Aceite: mostra formato/versão, sólido, registro de recuperação, bloqueio,
+    nº de arquivos, tamanho total e taxa — do arquivo, não só do item
+- [ ] **F16-11** Atalhos e comandos restantes do WinRAR
+  - Aceite: `Alt+F` também localiza; Converter (`Alt+Q`), Proteger (`Alt+P`) e
+    Bloquear (`Alt+L`) existem para RAR; atalhos conferidos numa instalação real
+- [ ] **F16-12** Modo navegador de pastas ⛔ decisão de produto pendente
+  - Aceite: sem arquivo aberto, a lista mostra a pasta atual; dá para subir de
+    nível e "Adicionar" com a seleção
+
+---
+
 ## Backlog (repriorizado — ver `docs/PLANO_MELHORIAS.md` §8)
 
 - [ ] Suporte explícito a `.iso`, `.cab`, `.lzh` via 7z (já funciona, falta expor filtros) → **F14-3**
@@ -351,3 +470,12 @@ Regras:
 | 2026-11-13 | — | **Fases 11–13 criadas (23 tarefas, planejadas)**: `docs/PLANO_MELHORIAS.md` registra o diagnóstico verificado no código e o plano de melhorias — robustez do núcleo (instalador, thread da UI, senha, cancelamento, CLI), arquitetura (`window.py` de 1518 linhas, preferências, i18n) e cobertura de testes/CI. Nenhuma implementação acompanha esta entrada. |
 | 2026-11-13 | — | **F11-1, F11-2 e F11-3 concluídas (3/9 da Fase 11)**: o instalador passou a detectar o runtime do Nautilus (`libnautilus-python.so`) em vez de apenas o typelib, deixou de abortar em modo `--no-prompt` (antes terminava com código 1) e passou a escolher o pacote pela distro e o auxiliar de privilégio (`sudo`/`doas`) corretamente. 24 novos testes comportamentais em `tests/test_install_script.py` executam o instalador de verdade em um ambiente hermético. |
 | 2026-11-14 | 1.2.1 | **Release de correções**: publica as Fases 10 e 11 (F11-1–F11-3) — extensão do Nautilus no menu de contexto, instalador robusto (runtime, `--no-prompt`, distro e privilégio), `.desktop` com caminho absoluto e launcher do `.deb`. 90 testes, `ruff` e `mypy` limpos; pacote `.deb` anexado ao release. |
+| 2026-12-11 | — | **F10-2**: criação, listagem e extração de tar comprimido (`.tar.gz`/`.tar.bz2`/`.tar.xz`) passam a usar `tarfile`; antes a criação falhava e a abertura mostrava só o `.tar` interno. 96 testes. |
+| 2026-12-11 | — | **F11-10 e F11-11**: cancelar uma tarefa não inicia mais a próxima antes de o worker terminar (antes duas podiam rodar juntas e a cancelada virava erro); nomes começando com `-` ou `@` não viram mais opções do 7z/rar/unrar (antes compactar um arquivo `-sdel` o apagava). Registrada F11-12 (comentário RAR quebrado). 103 testes. |
+| 2026-12-11 | — | **F11-12**: gravar e ler o comentário de RAR voltou a funcionar (a gravação passava `-z@<arquivo>` e a leitura nunca achava o bloco). A ação também fica disponível só com o `unrar`, em modo leitura. 107 testes. |
+| 2026-12-11 | — | **F11-13**: Adicionar, Ver, Localizar e as opções de exibição deixaram de ficar sempre desabilitados, e a seleção passou a atualizar os estados. Criada a **Fase 16** (paridade de fluxo com o WinRAR, 12 tarefas) a partir da análise comparativa. 109 testes. |
+| 2026-12-11 | — | **F16-1**: `Alt+A` e arrastar para a janela adicionam ao arquivo aberto (RAR, ZIP, 7z), na pasta interna atual. Pastas de `.7z` passam a ser listadas como pastas. 121 testes. |
+| 2026-12-11 | — | **F16-2**: `Alt+E` abre "Caminho e opções de extração" e nenhuma extração pela interface sobrescreve arquivos sem perguntar (antes era sempre `-o+`/`-y`). 133 testes. |
+| 2026-12-11 | — | **F16-3**: "Extrair para “nome/”" na barra de menus, no menu de contexto, na CLI (`--extract-to-folder`) e no Nautilus. 139 testes. |
+| 2026-12-11 | — | **F16-4**: "Ver" extrai em thread, mantém a cópia até fechar o arquivo e oferece gravar edições de volta no arquivo (antes apagava em 30 s e travava a janela). `Ctrl+Q` passa pela confirmação. 154 testes. |
+| 2026-12-11 | — | **F16-5**: arquivos compactados dentro de outros abrem na própria janela, com subir voltando ao externo e oferta de gravar alterações nele. 162 testes. |

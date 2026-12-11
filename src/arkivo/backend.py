@@ -10,14 +10,23 @@ import os
 import re
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 UNRAR = "unrar"
 RAR = "rar"
 SEVENZIP = "7z"
+
+# Nomes vindos do usuário ou de dentro do arquivo nunca podem virar opções:
+# - 7z: "--" encerra switches e listas "@arquivo";
+# - rar/unrar: "--" encerra switches, mas "@nome" continua sendo lido como
+#   lista de arquivos; "-@" desliga isso.
+NO_FILE_LISTS = "-@"
 
 _PERCENT_RE = re.compile(r"(\d{1,3})%")
 _LT_ROW_RE = re.compile(
@@ -81,6 +90,12 @@ def validate_entry_names(names: Iterable[str]) -> None:
             raise UnsafeEntryError(f"Entrada recusada ({reason}): {name!r}")
 
 
+# Política de sobrescrita na extração (F16-2).
+OVERWRITE_MODES = ("overwrite", "skip", "rename")
+_UNRAR_OVERWRITE = {"overwrite": "-o+", "skip": "-o-", "rename": "-or"}
+_SEVENZIP_OVERWRITE = {"overwrite": "-aoa", "skip": "-aos", "rename": "-aou"}
+
+
 @dataclass(frozen=True)
 class Entry:
     """Item contido em um arquivo compactado."""
@@ -129,11 +144,14 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
     if not path.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {path}")
 
+    if _tar_compression(path):
+        return _list_tar(path)
+
     tools = detect_tools()
     error = ""
     # unrar lê RAR nativamente; para os demais formatos o 7z é mais confiável.
     if tools.unrar and (is_rar(path) or not tools.sevenzip):
-        cmd = [tools.unrar, "lt", "-c-"]
+        cmd = [tools.unrar, "lt", "-c-", NO_FILE_LISTS]
         cmd.append(f"-p{password}" if password else "-p-")
         cmd += ["--", str(path)]
         proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
@@ -159,14 +177,22 @@ def extract(
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
     validate: bool = True,
+    overwrite: str = "overwrite",
 ) -> None:
     """Extrai ``archive`` para ``destination``, criando a pasta se preciso.
+
+    ``overwrite`` decide o que fazer com arquivos que já existem no destino:
+    ``"overwrite"`` (substituir), ``"skip"`` (manter o existente) ou
+    ``"rename"`` (gravar o extraído com outro nome). "Perguntar" é feito pela
+    interface antes de chamar esta função, com :func:`find_conflicts`.
 
     Antes de executar os binários externos, os nomes internos são validados
     (anti zip-slip): entradas com caminho absoluto, ``..`` ou UNC são recusadas
     com :class:`UnsafeEntryError`. Use ``validate=False`` apenas em contextos
     controlados (por exemplo, listar um arquivo já auditado).
     """
+    if overwrite not in OVERWRITE_MODES:
+        raise ValueError(f"modo de sobrescrita inválido: {overwrite!r}")
     src = Path(archive).expanduser()
     dest = Path(destination).expanduser()
     if not src.is_file():
@@ -180,26 +206,111 @@ def extract(
 
     dest.mkdir(parents=True, exist_ok=True)
 
+    if _tar_compression(src):
+        _extract_tar(
+            src, dest, members=members, on_progress=on_progress, cancel=cancel, overwrite=overwrite
+        )
+        return
+
     tools = detect_tools()
     unrar = tools.unrar
     use_unrar = unrar is not None and (is_rar(src) or not tools.sevenzip)
     if use_unrar and unrar is not None:
-        cmd = [unrar, "x", "-o+", "-y"]
+        cmd = [unrar, "x", _UNRAR_OVERWRITE[overwrite], "-y", NO_FILE_LISTS]
         cmd.append(f"-p{password}" if password else "-p-")
-        cmd.append(str(src))
+        cmd += ["--", str(src)]
         if members:
             cmd.extend(members)
         cmd.append(str(dest) + os.sep)
     elif tools.sevenzip:
-        cmd = [tools.sevenzip, "x", "-y", f"-o{dest}"]
+        cmd = [tools.sevenzip, "x", "-y", _SEVENZIP_OVERWRITE[overwrite], f"-o{dest}"]
         cmd.append(f"-p{password}" if password else "-p-")
-        cmd.append(str(src))
+        # No 7z, "--" encerra tanto os switches quanto as listas "@arquivo".
+        cmd += ["--", str(src)]
         if members:
             cmd.extend(members)
     else:
         raise ArchiveError("Instale 'unrar' ou '7z' para extrair arquivos.")
 
     _run(cmd, on_progress=on_progress, cancel=cancel)
+
+
+_ARCHIVE_SUFFIXES = (
+    ".tar.gz",
+    ".tar.bz2",
+    ".tar.xz",
+    ".tgz",
+    ".tbz2",
+    ".tbz",
+    ".txz",
+    ".rar",
+    ".zip",
+    ".7z",
+    ".tar",
+    ".gz",
+    ".bz2",
+    ".xz",
+)
+_PART_RE = re.compile(r"\.part\d+$", re.IGNORECASE)
+
+
+def default_extract_dir(archive: str | os.PathLike[str]) -> Path:
+    """Pasta padrão de extração: ao lado do arquivo, com o nome dele.
+
+    ``backup.rar`` → ``backup/``; ``fotos.tar.gz`` → ``fotos/``;
+    ``filme.part1.rar`` → ``filme/``. Sem extensão conhecida, acrescenta
+    ``_extraido`` para não colidir com o próprio arquivo.
+    """
+    path = Path(archive).expanduser().absolute()
+    name = path.name
+    lowered = name.lower()
+    for suffix in _ARCHIVE_SUFFIXES:
+        if lowered.endswith(suffix) and len(name) > len(suffix):
+            stem = _PART_RE.sub("", name[: -len(suffix)])
+            return path.with_name(stem)
+    return path.with_name(f"{name}_extraido")
+
+
+def _selected_entries(entries: Iterable[Entry], members: Sequence[str] | None) -> list[Entry]:
+    """Entradas que uma extração de ``members`` (ou de tudo) vai gravar."""
+    if not members:
+        return list(entries)
+    wanted = [m.replace("\\", "/").rstrip("/") for m in members]
+    return [e for e in entries if any(e.name == w or e.name.startswith(w + "/") for w in wanted)]
+
+
+def find_conflicts(
+    entries: Iterable[Entry],
+    destination: str | os.PathLike[str],
+    members: Sequence[str] | None = None,
+) -> list[str]:
+    """Nomes internos de arquivos que já existem em ``destination``.
+
+    Usa a listagem já carregada (sem chamar binários), para a interface poder
+    perguntar antes de extrair. Pastas não contam como conflito.
+    """
+    dest = Path(destination).expanduser()
+    if not dest.is_dir():
+        return []
+    conflicts: list[str] = []
+    for entry in _selected_entries(entries, members):
+        if entry.is_dir or not is_safe_entry_name(entry.name):
+            continue
+        target = dest / entry.name.replace("\\", "/")
+        if target.exists() or target.is_symlink():
+            conflicts.append(entry.name)
+    return conflicts
+
+
+def _free_name(path: Path) -> Path:
+    """``a.txt`` → ``a(1).txt``, ``a(2).txt``… (mesmo padrão do ``unrar -or``)."""
+    suffix = "".join(path.suffixes[-1:])
+    stem = path.name[: len(path.name) - len(suffix)] if suffix else path.name
+    for index in range(1, 10_000):
+        candidate = path.with_name(f"{stem}({index}){suffix}")
+        if not candidate.exists() and not candidate.is_symlink():
+            return candidate
+    raise ArchiveError(f"Não foi possível achar um nome livre para {path.name}")
 
 
 def create_archive(
@@ -223,13 +334,20 @@ def create_archive(
     if not items:
         raise ArchiveError("Nenhum item informado para compactar.")
 
+    tar_compression = _TAR_FORMATS.get(fmt.lower())
+    if tar_compression:
+        if password:
+            raise ArchiveError("O formato tar não suporta senha. Use 7z, ZIP ou RAR.")
+        _create_tar(target, items, tar_compression, level, on_progress, cancel)
+        return
+
     tools = detect_tools()
     is_rar_format = fmt.lower() == "rar"
     if is_rar_format:
         if not tools.rar:
             raise ArchiveError("O binário 'rar' não está instalado (necessário para criar RAR).")
         binary = tools.rar
-        switches = ["a", f"-m{level}"]
+        switches = ["a", f"-m{level}", NO_FILE_LISTS]
         if password:
             switches.append(f"-p{password}")
     else:
@@ -246,8 +364,153 @@ def create_archive(
         cmd = [binary, *switches]
         if item.is_dir() and is_rar_format:
             cmd.append("-r")
-        cmd += ["--", str(target), item.name] if is_rar_format else [str(target), item.name]
+        cmd += ["--", str(target), item.name]
         _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+
+
+# --- tar comprimido (tar.gz/tar.bz2/tar.xz) -----------------------------------
+#
+# O 7z só enxerga a camada gzip/bzip2/xz desses arquivos: lista um único
+# "x.tar" e não cria tar e compressão num passo só (E_INVALIDARG). O módulo
+# tarfile da biblioteca padrão faz as três operações sem depender de binário.
+
+_TAR_FORMATS = {"tar.gz": "gz", "tar.bz2": "bz2", "tar.xz": "xz"}
+_TAR_SUFFIXES = (
+    (".tar.gz", "gz"),
+    (".tgz", "gz"),
+    (".tar.bz2", "bz2"),
+    (".tbz2", "bz2"),
+    (".tbz", "bz2"),
+    (".tar.xz", "xz"),
+    (".txz", "xz"),
+)
+# Nível da interface (0–5) → nível do compressor (1–9).
+_TAR_LEVELS = {0: 1, 1: 1, 2: 3, 3: 6, 4: 7, 5: 9}
+
+
+def _tar_compression(path: Path) -> str | None:
+    name = path.name.lower()
+    for suffix, compression in _TAR_SUFFIXES:
+        if name.endswith(suffix):
+            return compression
+    return None
+
+
+def _open_tar(path: Path) -> tarfile.TarFile:
+    try:
+        return tarfile.open(path, "r:*")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        raise ArchiveError(f"Não foi possível abrir o arquivo: {exc}") from exc
+
+
+def _tar_name(member: tarfile.TarInfo) -> str:
+    return member.name.removeprefix("./").rstrip("/")
+
+
+def _list_tar(path: Path) -> list[Entry]:
+    compression = _tar_compression(path)
+    with _open_tar(path) as tar:
+        try:
+            members = tar.getmembers()
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise ArchiveError(f"Arquivo tar corrompido: {exc}") from exc
+    entries: list[Entry] = []
+    for member in members:
+        name = _tar_name(member)
+        if not name:
+            continue
+        entries.append(
+            Entry(
+                name=name,
+                size=member.size if member.isfile() else 0,
+                is_dir=member.isdir(),
+                mtime=datetime.fromtimestamp(member.mtime).strftime("%Y-%m-%d %H:%M"),
+                method=compression,
+            )
+        )
+    return entries
+
+
+def _extract_tar(
+    src: Path,
+    dest: Path,
+    *,
+    members: Sequence[str] | None,
+    on_progress: ProgressCallback | None,
+    cancel: threading.Event | None,
+    overwrite: str = "overwrite",
+) -> None:
+    with _open_tar(src) as tar:
+        try:
+            selected = [m for m in tar.getmembers() if _tar_name(m)]
+            if members:
+                wanted = {name.removeprefix("./").rstrip("/") for name in members}
+                selected = [
+                    m
+                    for m in selected
+                    if _tar_name(m) in wanted
+                    or any(_tar_name(m).startswith(w + "/") for w in wanted)
+                ]
+            total = len(selected) or 1
+            for index, member in enumerate(selected, start=1):
+                if cancel is not None and cancel.is_set():
+                    raise ArchiveError("Operação cancelada.")
+                # O filtro "data" recusa caminhos absolutos, "..", links para
+                # fora do destino e arquivos de dispositivo (PEP 706).
+                target = dest / _tar_name(member)
+                if not member.isdir() and (target.exists() or target.is_symlink()):
+                    if overwrite == "skip":
+                        continue
+                    if overwrite == "rename":
+                        free = _free_name(target)
+                        member = member.replace(name=str(free.relative_to(dest)), deep=False)
+                tar.extract(member, dest, filter="data")
+                if on_progress is not None:
+                    on_progress(index / total, member.name)
+        except tarfile.FilterError as exc:
+            raise UnsafeEntryError(str(exc)) from exc
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise ArchiveError(f"Falha ao extrair: {exc}") from exc
+
+
+def _create_tar(
+    target: Path,
+    items: list[Path],
+    compression: str,
+    level: int,
+    on_progress: ProgressCallback | None,
+    cancel: threading.Event | None,
+) -> None:
+    for item in items:
+        if not item.exists():
+            raise ArchiveError(f"Item não encontrado: {item}")
+
+    total = sum(1 + (sum(1 for _ in item.rglob("*")) if item.is_dir() else 0) for item in items)
+    done = 0
+
+    def track(info: tarfile.TarInfo) -> tarfile.TarInfo:
+        nonlocal done
+        if cancel is not None and cancel.is_set():
+            raise ArchiveError("Operação cancelada.")
+        done += 1
+        if on_progress is not None:
+            on_progress(min(done / (total or 1), 1.0), info.name)
+        return info
+
+    strength = _TAR_LEVELS.get(level, 6)
+    options = {"preset": strength} if compression == "xz" else {"compresslevel": strength}
+    # Escreve num arquivo temporário ao lado do destino: cancelar ou falhar
+    # não deixa um .tar.gz pela metade nem destrói um arquivo existente.
+    partial = target.with_name(f".{target.name}.part")
+    try:
+        with tarfile.open(partial, f"w:{compression}", **options) as tar:  # type: ignore[call-overload]
+            for item in items:
+                tar.add(item, arcname=item.name, filter=track)
+        os.replace(partial, target)
+    except (tarfile.TarError, OSError) as exc:
+        raise ArchiveError(f"Falha ao criar o arquivo: {exc}") from exc
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def _run(
@@ -389,7 +652,7 @@ def is_rar(path: Path) -> bool:
 def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
     cmd = [binary, "l", "-ba", "-slt"]
     cmd.append(f"-p{password}" if password else "-p-")
-    cmd.append(str(path))
+    cmd += ["--", str(path)]
     proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if proc.returncode != 0:
         raise ArchiveError(_last_error(proc) or "Não foi possível abrir o arquivo.")
@@ -404,7 +667,9 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
                     Entry(
                         name=item_path,
                         size=_to_int(current.get("Size")) or 0,
-                        is_dir=current.get("Folder") == "+",
+                        # ZIP informa "Folder = +"; .7z só "Attributes = D ...".
+                        is_dir=current.get("Folder") == "+"
+                        or current.get("Attributes", "").startswith("D"),
                         packed_size=_to_int(current.get("Packed Size")),
                         mtime=_normalize_time(current.get("Modified")),
                         crc=_normalize_crc(current.get("CRC")),
@@ -470,42 +735,57 @@ def repair_archive(
 
 
 def get_comment(archive: str | os.PathLike[str]) -> str:
-    """Lê o comentário do arquivo RAR usando `rar c` (ou `rar v` para ver)."""
+    """Lê o comentário de um arquivo RAR (``""`` quando não há).
+
+    Com o ``rar``, usa ``rar cw``, que exporta o comentário exatamente como foi
+    gravado. Só com o ``unrar``, extrai o bloco "Archive comment:" da saída de
+    ``unrar lt``.
+    """
     src = Path(archive).expanduser()
     if not src.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {src}")
 
     tools = detect_tools()
-    if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
+    if tools.rar:
+        with tempfile.TemporaryDirectory(prefix="arkivo-comment-") as tmp:
+            out = Path(tmp) / "comentario.txt"
+            cmd = [tools.rar, "cw", "-idq", "-y", NO_FILE_LISTS, "--", str(src), str(out)]
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+            if proc.returncode != 0:
+                raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
+            # Sem comentário, o rar não cria o arquivo de saída.
+            if not out.is_file():
+                return ""
+            return out.read_text(encoding="utf-8", errors="replace")
 
-    # Use `rar v` to show archive info including comment
-    cmd = [tools.rar, "v", str(src)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
-    if proc.returncode != 0:
-        raise ArchiveError(_last_error(proc) or "Não foi possível ler comentário.")
+    if tools.unrar:
+        cmd = [tools.unrar, "lt", NO_FILE_LISTS, "-p-", "--", str(src)]
+        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        if proc.returncode != 0:
+            raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
+        return _parse_comment(proc.stdout)
 
-    # Parse comment from output (typically after "Comment:" or in a specific block)
-    lines = proc.stdout.splitlines()
-    in_comment = False
-    comment_lines = []
-    for line in lines:
-        if line.strip().lower().startswith("comment"):
-            in_comment = True
-            # Extract comment after "Comment:" or "Comment ="
-            if ":" in line:
-                _, _, value = line.partition(":")
-                comment_lines.append(value.strip())
-            elif "=" in line:
-                _, _, value = line.partition("=")
-                comment_lines.append(value.strip())
-            continue
-        if in_comment and line.strip() and not line.startswith(" "):
+    raise ArchiveError("Instale 'rar' ou 'unrar' para ler comentários.")
+
+
+def _parse_comment(output: str) -> str:
+    """Extrai o comentário da saída de ``unrar lt``/``v``.
+
+    O bloco começa na linha "Archive comment:" e termina antes da última linha
+    "Archive: <nome>" (o cabeçalho da listagem), o que preserva linhas em
+    branco dentro do comentário.
+    """
+    lines = output.splitlines()
+    try:
+        first = lines.index("Archive comment:") + 1
+    except ValueError:
+        return ""
+    last = len(lines)
+    for index in range(len(lines) - 1, first - 1, -1):
+        if lines[index].startswith("Archive: "):
+            last = index
             break
-        if in_comment:
-            comment_lines.append(line)
-
-    return "\n".join(comment_lines).strip()
+    return "\n".join(lines[first:last]).strip("\n")
 
 
 def set_comment(
@@ -515,7 +795,7 @@ def set_comment(
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
-    """Define o comentário do arquivo RAR usando `rar c -z<comment>`."""
+    """Define (ou substitui) o comentário do arquivo RAR com ``rar c -z<arquivo>``."""
     src = Path(archive).expanduser()
     if not src.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {src}")
@@ -524,56 +804,107 @@ def set_comment(
     if not tools.rar:
         raise ArchiveError("O binário 'rar' não está instalado.")
 
-    # rar c -z<comment> archive
-    # Need to write comment to a temp file for -z@ to read from file
-    import tempfile
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".txt", delete=False, encoding="utf-8") as tf:
-        tf.write(comment)
-        temp_path = tf.name
-
-    try:
-        cmd = [tools.rar, "c", f"-z@{temp_path}", "--", str(src)]
+    # O comentário vai por arquivo: "-z<arquivo>" (sem "@"; "-z@x" procuraria
+    # um arquivo chamado "@x").
+    with tempfile.TemporaryDirectory(prefix="arkivo-comment-") as tmp:
+        comment_file = Path(tmp) / "comentario.txt"
+        comment_file.write_text(comment, encoding="utf-8")
+        cmd = [tools.rar, "c", "-y", NO_FILE_LISTS, f"-z{comment_file}", "--", str(src)]
         _run(cmd, on_progress=on_progress, cancel=cancel)
-    finally:
-        try:
-            Path(temp_path).unlink()
-        except OSError:
-            pass
+
+
+def can_add_to(archive: str | os.PathLike[str], tools: Toolset | None = None) -> bool:
+    """``True`` quando dá para adicionar itens a ``archive`` com as ferramentas atuais.
+
+    RAR exige o ``rar``; tar comprimido não aceita acréscimo; os demais
+    formatos usam o ``7z``.
+    """
+    path = Path(archive).expanduser()
+    tools = tools or detect_tools()
+    if _tar_compression(path):
+        return False
+    if is_rar(path) or path.suffix.lower() == ".rar":
+        return bool(tools.rar)
+    return bool(tools.sevenzip)
 
 
 def add_to_archive(
     archive: str | os.PathLike[str],
     sources: Iterable[str | os.PathLike[str]],
     *,
+    folder: str = "",
     password: str | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
-    """Adiciona arquivos/pastas a um RAR existente usando `rar a`."""
+    """Adiciona arquivos/pastas a um arquivo existente (como o "Adicionar" do WinRAR).
+
+    ``folder`` é a pasta de destino *dentro* do arquivo (``""`` = raiz). Itens
+    com o mesmo nome são substituídos. RAR usa ``rar a -ap<pasta>``; ZIP/7z e
+    demais formatos do 7z usam ``7z a``, montando a pasta interna com links
+    simbólicos num diretório temporário (o 7z segue links ao compactar).
+    """
     target = Path(archive).expanduser().resolve()
     if not target.is_file():
         raise ArchiveError(f"Arquivo não encontrado: {target}")
-
-    tools = detect_tools()
-    if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
+    if _tar_compression(target):
+        raise ArchiveError(
+            "Não é possível adicionar itens a um tar comprimido. Crie um novo arquivo."
+        )
 
     items = [Path(s).expanduser().resolve() for s in sources]
     if not items:
         raise ArchiveError("Nenhum item informado para adicionar.")
-
     for item in items:
         if not item.exists():
             raise ArchiveError(f"Item não encontrado: {item}")
+        if item == target:
+            raise ArchiveError("Não é possível adicionar um arquivo a ele mesmo.")
 
-        cmd = [tools.rar, "a", "-m3"]
-        if password:
-            cmd.append(f"-p{password}")
-        if item.is_dir():
-            cmd.append("-r")
-        cmd += ["--", str(target), item.name]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+    inner = folder.replace("\\", "/").rstrip("/")
+    if inner:
+        validate_entry_names([inner])
+
+    tools = detect_tools()
+    if is_rar(target) or target.suffix.lower() == ".rar":
+        if not tools.rar:
+            raise ArchiveError("O binário 'rar' não está instalado (necessário para alterar RAR).")
+        for item in items:
+            cmd = [tools.rar, "a", "-m3", NO_FILE_LISTS]
+            if password:
+                cmd.append(f"-p{password}")
+            if inner:
+                cmd.append(f"-ap{inner}")
+            if item.is_dir():
+                cmd.append("-r")
+            cmd += ["--", str(target), item.name]
+            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+        return
+
+    if not tools.sevenzip:
+        raise ArchiveError("O binário '7z' não está instalado.")
+    switches = [tools.sevenzip, "a", "-y"]
+    if password:
+        switches.append(f"-p{password}")
+
+    if not inner:
+        for item in items:
+            cmd = [*switches, "--", str(target), item.name]
+            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+        return
+
+    with tempfile.TemporaryDirectory(prefix="arkivo-add-") as tmp:
+        stage = Path(tmp)
+        dest = stage / inner
+        dest.mkdir(parents=True)
+        for item in items:
+            link = dest / item.name
+            if link.exists() or link.is_symlink():
+                raise ArchiveError(f"Item repetido: {item.name}")
+            link.symlink_to(item, target_is_directory=item.is_dir())
+        top = inner.split("/", 1)[0]
+        cmd = [*switches, "--", str(target), top]
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(stage))
 
 
 def remove_from_archive(
@@ -595,7 +926,7 @@ def remove_from_archive(
     if not members:
         raise ArchiveError("Nenhum item especificado para remover.")
 
-    cmd = [tools.rar, "d", "--", str(src), *members]
+    cmd = [tools.rar, "d", NO_FILE_LISTS, "--", str(src), *members]
     _run(cmd, on_progress=on_progress, cancel=cancel)
 
 
@@ -619,7 +950,7 @@ def create_sfx(
     if not tools.rar:
         raise ArchiveError("O binário 'rar' não está instalado.")
 
-    switches = ["a", f"-m{level}", f"-sfx{sfx_module}"]
+    switches = ["a", f"-m{level}", f"-sfx{sfx_module}", NO_FILE_LISTS]
     if password:
         switches.append(f"-p{password}")
 

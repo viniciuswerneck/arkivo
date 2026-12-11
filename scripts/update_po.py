@@ -341,9 +341,9 @@ def main() -> int:
         print("gettext não encontrado (instale o pacote gettext).", file=sys.stderr)
         return 1
 
-    version = tomllib.loads(
-        (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    )["project"]["version"]
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"][
+        "version"
+    ]
 
     run(
         [

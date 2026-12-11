@@ -26,6 +26,8 @@ e reutilização por CLI futura.
 | `app.py` | registra app id, ações globais, abre arquivo vindo do SO | lógica de arquivo |
 | `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |
 | `backend.py` | montar comandos, parsear saída, validar caminhos | tocar em widgets |
+| `viewer.py` | cópias de "Ver", detectar edição, gravar de volta (`ViewSession`) | tocar em widgets |
+| `extract_dialog.py` | diálogo de destino + sobrescrita | extrair (só coleta a configuração) |
 
 ## 3. API interna
 
@@ -33,8 +35,12 @@ e reutilização por CLI futura.
 | :--- | :--- | :--- |
 | `detect_tools()` | — | `Toolset(unrar, rar, sevenzip)` |
 | `list_entries(archive, password=None)` | caminho | `list[Entry]` |
-| `extract(archive, destination, *, password, members, on_progress, cancel)` | caminho | `None` (levanta `ArchiveError`) |
+| `extract(archive, destination, *, password, members, on_progress, cancel, overwrite)` | caminho; `overwrite` ∈ `overwrite`/`skip`/`rename` | `None` (levanta `ArchiveError`) |
+| `find_conflicts(entries, destination, members=None)` | listagem já carregada | nomes que já existem no destino |
+| `default_extract_dir(archive)` | caminho | `<pasta>/<nome sem extensão>` |
 | `create_archive(archive, sources, *, fmt, level, password, on_progress, cancel)` | caminho + itens | `None` |
+| `add_to_archive(archive, sources, *, folder, password, on_progress, cancel)` | arquivo existente + itens + pasta interna | `None` |
+| `can_add_to(archive, tools=None)` | caminho | `bool` (RAR exige `rar`; tar comprimido não) |
 | `is_rar(path)` | caminho | `bool` (assinatura RAR4/RAR5) |
 | `format_size(n)` | inteiro | `"1.5 MB"` |
 
@@ -72,6 +78,9 @@ confiável (`.rar` renomeado, `.sfx`). Ver ADR-003/004.
 - Cancelamento por `threading.Event`: o loop de leitura verifica a cada linha e
   chama `proc.terminate()`.
 - Percentual vem de `(\d{1,3})%` na saída; sem percentual, a barra pulsa.
+- Fila (`TaskQueue`): só `finish_task` libera a vez. Cancelar marca a tarefa e
+  sinaliza o worker, mas a próxima só começa quando ele termina; avisos
+  atrasados são ignorados. `window._run_worker` garante o `finish_task`.
 
 Fluxo de extração:
 
@@ -92,7 +101,9 @@ clique → escolher pasta → _start_extract()
 ## 7. Segurança
 
 - Sem `shell=True`; argumentos sempre em lista.
-- `--` encerra switches antes de caminhos.
+- `--` encerra switches antes de caminhos em **todo** comando; no `rar`/`unrar`
+  também `-@` (`backend.NO_FILE_LISTS`), porque `@nome` continua sendo lido como
+  lista de arquivos depois de `--`. Assim nenhum nome vira opção (`-sdel`, `@lista`).
 - Sem rede, sem download, sem telemetria.
 - Extração de arquivos não confiáveis: validar entradas com `../` e caminhos
   absolutos antes de extrair (tarefa F8-7, mitigação de zip-slip).

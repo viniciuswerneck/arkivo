@@ -134,7 +134,48 @@ class NautilusExtensionTest(unittest.TestCase):
         names = [item.kwargs["name"] for item in items]
         self.assertEqual(
             names,
-            ["Arkivo::ExtractHere", "Arkivo::ExtractTo", "Arkivo::Compress", "Arkivo::Open"],
+            [
+                "Arkivo::ExtractHere",
+                "Arkivo::ExtractToFolder",
+                "Arkivo::ExtractTo",
+                "Arkivo::Compress",
+                "Arkivo::Open",
+            ],
+        )
+
+    def test_extract_to_folder_label_and_command(self) -> None:
+        """F16-3: "Extrair para “nome/”" com o nome do arquivo, como no WinRAR."""
+        cases = {
+            "file:///tmp/backup.rar": "Extrair para “backup/”",
+            "file:///tmp/fotos.tar.gz": "Extrair para “fotos/”",
+            "file:///tmp/filme.part1.rar": "Extrair para “filme/”",
+        }
+        for uri, label in cases.items():
+            with self.subTest(uri=uri):
+                item = next(
+                    i
+                    for i in self._file_items(uri)
+                    if i.kwargs["name"] == "Arkivo::ExtractToFolder"
+                )
+                self.assertEqual(item.kwargs["label"], label)
+
+        two = self.extension.get_file_items(
+            [FakeFileInfo("file:///tmp/a.zip"), FakeFileInfo("file:///tmp/b.7z")]
+        )
+        item = next(i for i in two if i.kwargs["name"] == "Arkivo::ExtractToFolder")
+        self.assertEqual(item.kwargs["label"], "Extrair cada um para sua pasta")
+        with (
+            mock.patch.object(self.extension, "_get_arkivo_cmd", return_value=["arkivo"]),
+            mock.patch("subprocess.Popen") as popen,
+        ):
+            callback, args = item.callbacks["activate"]
+            callback(item, *args)
+        self.assertEqual(
+            popen.call_args_list,
+            [
+                mock.call(["arkivo", "--extract-to-folder", "/tmp/a.zip"], start_new_session=True),
+                mock.call(["arkivo", "--extract-to-folder", "/tmp/b.7z"], start_new_session=True),
+            ],
         )
 
     def test_non_archive_selection_only_compresses(self) -> None:
@@ -412,3 +453,29 @@ class NautilusInstallScriptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FolderNameParityTest(unittest.TestCase):
+    """O nome no menu do Nautilus tem de ser a pasta que o Arkivo cria."""
+
+    def test_matches_backend(self) -> None:
+        from arkivo import backend
+
+        with _fake_nautilus() as module:
+            for name in (
+                "backup.rar",
+                "fotos.tar.gz",
+                "a.b.zip",
+                "docs.tgz",
+                "sem_extensao",
+                "filme.part1.rar",
+                "Filme.Part12.RAR",
+                "x.7z",
+                "y.tar.xz",
+                ".rar",
+            ):
+                with self.subTest(name=name):
+                    self.assertEqual(
+                        module._folder_name(f"/tmp/{name}"),
+                        backend.default_extract_dir(f"/tmp/{name}").name,
+                    )

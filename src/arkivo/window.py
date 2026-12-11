@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import fnmatch
+import logging
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 import gi
@@ -20,12 +23,16 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Notify, Pango  # noqa: E402
 from . import __version__, backend, items, prefs  # noqa: E402
 from .comment_dialog import CommentDialog  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
+from .extract_dialog import ExtractDialog  # noqa: E402
 from .i18n import _  # noqa: E402
 from .prefs import DEFAULTS  # noqa: E402
 from .properties_dialog import PropertiesDialog  # noqa: E402
 from .repair_dialog import RepairArchiveDialog  # noqa: E402
 from .sfx_dialog import CreateSFXDialog  # noqa: E402
 from .task_queue import Task, TaskQueue  # noqa: E402
+from .viewer import OpenedItem, ViewSession  # noqa: E402
+
+log = logging.getLogger(__name__)
 
 ARCHIVE_PATTERNS = (
     "*.rar",
@@ -37,6 +44,37 @@ ARCHIVE_PATTERNS = (
     "*.tar.bz2",
     "*.tar.xz",
 )
+
+
+def _launch_default_app(path: Path) -> None:
+    """Abre ``path`` no aplicativo padrão (via GIO, sem ``subprocess``)."""
+    Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(str(path)).get_uri(), None)
+
+
+@dataclass
+class _NestedLevel:
+    """Arquivo externo guardado ao abrir um arquivo que está dentro dele."""
+
+    archive: Path
+    entries: list[backend.Entry]
+    folder: str
+    member: str
+    display: str
+
+
+def _is_archive_name(name: str) -> bool:
+    """Nome de item que deve abrir na própria janela (arquivo aninhado)."""
+    lowered = name.lower().rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(lowered, pattern) for pattern in ARCHIVE_PATTERNS)
+
+
+def _looks_like_archive(path: Path) -> bool:
+    """Arquivo compactado pela assinatura RAR ou pela extensão conhecida."""
+    name = path.name.lower()
+    return path.is_file() and (
+        backend.is_rar(path) or any(fnmatch.fnmatch(name, pattern) for pattern in ARCHIVE_PATTERNS)
+    )
+
 
 CSS = b"""
 .toolbar-button { padding: 5px 10px; border-radius: 6px; }
@@ -56,7 +94,6 @@ CSS = b"""
 # Ações que só existem a partir de fases futuras ficam registradas e desabilitadas,
 # para que menus e toolbar mostrem o item (cinza) em vez de sumir.
 FUTURE_ACTIONS = {
-    "add": _("Adicionar ao arquivo (Fase 2)"),
     "wizard": _("Assistente"),
     "compare": _("Comparar arquivos"),
     "favorites": _("Favoritos"),
@@ -81,6 +118,17 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self.set_default_size(max(600, max_width // 2), max(400, max_height // 2))
         # Remove set_window_position - Gtk 4 handles positioning differently
         self._archive: Path | None = None
+        # Itens "Extrair para “nome/”" dos menus, atualizados a cada arquivo.
+        self._folder_items: list[tuple[Gio.Menu, int]] = []
+        self._folder_label = ""
+        # Cópias abertas com "Ver" (F16-4).
+        self._views = ViewSession()
+        # Arquivos externos, do mais de fora para o mais de dentro (F16-5), e o
+        # caminho exibido do arquivo atual ("externo.zip › sub/interno.zip").
+        self._nested: list[_NestedLevel] = []
+        self._display = ""
+        self._asking_views = False
+        self._closing_confirmed = False
         self._entries: list[backend.Entry] = []
         self._archive_root: list[backend.Entry] = []  # all entries from archive
         self._current_archive_path: str = ""  # current folder within archive
@@ -102,21 +150,30 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._install_accels()
         self._refresh_state()
         self.connect("close-request", self._on_close_request)
+        # Ao voltar para a janela (ex.: depois de salvar no editor), oferece
+        # gravar as edições no arquivo, como o WinRAR.
+        self.connect("notify::is-active", self._on_active_changed)
+        # Ao destruir a janela (o sinal "destroy" não chega ao Python no GTK4,
+        # mas "unrealize" sim; esconder a janela não o dispara).
+        self.connect("unrealize", lambda *_a: self._views.cleanup())
 
     # ------------------------------------------------------------- ações
     def _build_actions(self) -> None:
         self._add_action("open", self._choose_archive)
         self._add_action("new", self._new_archive)
-        self._add_action("add", self._new_archive)
+        self._add_action("add", self._add_items)
         self._add_action("extract", self._choose_destination)
         self._add_action("extract-here", self._extract_here)
+        self._add_action("extract-to-folder", self._extract_to_folder)
         self._add_action("test", self._test_archive)
         self._add_action("repair", self._repair_archive)
         self._add_action("comment", self._show_comment)
         self._add_action("delete", self._delete_selected)
         self._add_action("sfx", self._create_sfx)
         self._add_action("close", self._close_archive)
-        self._add_action("quit", lambda: self.get_application().quit())
+        # Sair fecha a janela (único ponto que pergunta sobre edições em itens
+        # vistos); com a última janela fechada, o app encerra sozinho.
+        self._add_action("quit", self.close)
         self._add_action("select-all", self._select_all)
         self._add_action("refresh", self._reload)
         self._add_action("shortcuts", self._show_shortcuts)
@@ -128,7 +185,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("info", self._show_info)
 
         for name in FUTURE_ACTIONS:
-            self._add_action(name, None)
+            # Nunca substituir uma ação real por um placeholder desabilitado.
+            if self.lookup_action(name) is None:
+                self._add_action(name, None)
 
     def _add_action(self, name: str, callback) -> None:
         action = Gio.SimpleAction.new(name, None)
@@ -221,6 +280,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     # -------------------------------------------------------------- menu
     def _build_menubar(self) -> Gtk.Widget:
         menu = Gio.Menu()
+        self._menu_model = menu
 
         file_menu = Gio.Menu()
         file_menu.append(_("Abrir…"), "win.open")
@@ -232,6 +292,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         commands = Gio.Menu()
         commands.append(_("Adicionar…"), "win.add")
         commands.append(_("Extrair para…"), "win.extract")
+        self._track_folder_item(commands)
         commands.append(_("Testar"), "win.test")
         commands.append(_("Reparar"), "win.repair")
         commands.append(_("Ver"), "win.view")
@@ -576,8 +637,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _install_context_menu(self) -> None:
         menu = Gio.Menu()
+        self._context_model = menu
         menu.append(_("Extrair para…"), "win.extract")
         menu.append(_("Extrair aqui"), "win.extract-here")
+        self._track_folder_item(menu)
         menu.append(_("Ver"), "win.view")
         menu.append(_("Abrir com…"), "win.view")
         menu.append(_("Testar"), "win.test")
@@ -760,41 +823,43 @@ class ArkivoWindow(Adw.ApplicationWindow):
         is_rar = archive is not None and backend.is_rar(archive)
         selection = self._selection.get_selection()
         has_selection = has_archive and selection is not None and selection.get_size() > 0
-        has_single_selection = (
-            has_archive and selection is not None and selection.get_size() == 1
-        )
+        has_single_selection = has_archive and selection is not None and selection.get_size() == 1
 
         enabled = {
             "open": not has_active_task,
             "extract": can_work and self._tools.can_extract,
             "extract-here": can_work and self._tools.can_extract,
+            "extract-to-folder": can_work and self._tools.can_extract,
             "test": can_work and self._tools.can_extract,
             "repair": can_work and is_rar and self._tools.rar is not None,
-            "comment": can_work and is_rar and self._tools.rar is not None,
+            "comment": can_work and is_rar and bool(self._tools.rar or self._tools.unrar),
             "delete": can_work and has_selection and is_rar and self._tools.rar is not None,
             "sfx": not has_active_task and self._tools.rar is not None,
             "close": can_work,
             "refresh": can_work,
             "select-all": can_work,
             "info": can_work and has_single_selection,
+            # Sem arquivo aberto, "Adicionar" cria um novo; com arquivo aberto,
+            # adiciona a ele (se o formato e as ferramentas permitirem).
+            "add": not has_active_task
+            and (archive is None or backend.can_add_to(archive, self._tools)),
+            "find": has_archive,
+            "view": can_work and has_single_selection,
+            # Preferências de exibição valem com ou sem arquivo aberto.
+            "toggle-icons": True,
+            "show-column": True,
+            "quit": True,
+            "about": True,
+            "shortcuts": True,
         }
-        for name in (
-            *FUTURE_ACTIONS,
-            "quit",
-            "about",
-            "shortcuts",
-            "toggle-icons",
-            "show-column",
-            "find",
-            "view",
-            "add",
-        ):
-            enabled.setdefault(name, name in ("quit", "about", "shortcuts"))
+        for name in FUTURE_ACTIONS:
+            enabled.setdefault(name, False)
         for name, value in enabled.items():
             action = self.lookup_action(name)
             if action is not None:
                 action.set_enabled(bool(value))
 
+        self._update_folder_items()
         self._stack.set_visible_child_name("list" if has_archive else "empty")
         if archive is not None:
             total = sum(e.size for e in self._entries if not e.is_dir)
@@ -804,7 +869,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._title.set_subtitle(
                 f"{files} {_('arquivo') if files == 1 else _('arquivos')} · {backend.format_size(total)}"
             )
-            self._address.set_text(str(archive))
+            self._address.set_text(self._display or str(archive))
             self._status_items.set_text(
                 f"{len(self._entries)} {_('item') if len(self._entries) == 1 else _('itens')}, "
                 f"{backend.format_size(total)}"
@@ -845,7 +910,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         )
 
     def _on_selection_changed(self, *_args) -> None:
-        self._update_selection_label()
+        # Ver, Excluir e Propriedades dependem da seleção.
+        self._refresh_state()
 
     # ---------------------------------------------------------- task queue callbacks
     def _on_task_added(self, task: Task) -> None:
@@ -905,7 +971,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Find the worker associated with this task
         # We store it as an attribute on the task
         if task.status == "running" and hasattr(task, "_worker"):
-            threading.Thread(target=lambda: task._worker(task), daemon=True).start()
+            threading.Thread(target=self._run_worker, args=(task,), daemon=True).start()
+
+    def _run_worker(self, task: Task) -> None:
+        """Executa o worker garantindo que a fila sempre seja liberada.
+
+        A fila só avança quando ``finish_task`` é chamado; uma exceção
+        inesperada no worker (fora de ``ArchiveError``) a deixaria parada.
+        """
+        try:
+            task._worker(task)
+        except Exception as exc:
+            log.exception("Falha inesperada na tarefa %s", task.id)
+            GLib.idle_add(self._task_queue.finish_task, task.id, str(exc) or repr(exc))
 
     def _safe_update_progress(self, task_id: str, fraction: float | None, message: str) -> None:
         """Safely update progress, handling None fraction."""
@@ -1003,20 +1081,103 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._refresh_state()
 
     def load_archive(self, path: Path) -> None:
+        previous = self._archive
+        same = previous is not None and Path(path).resolve() == previous.resolve()
+        if previous is not None and not same and self._nested:
+            # Abrir outro arquivo: antes, sair dos aninhados (cada nível pode
+            # ter edições a gravar no externo).
+            self._leave_nested(lambda: self.load_archive(path))
+            return
+        if previous is not None and not same:
+            # Trocar de arquivo: antes, resolver edições pendentes do anterior.
+            if self._views.modified(previous):
+                self._check_views(lambda: self.load_archive(path), closing=True)
+                return
+            self._views.forget(previous)
         try:
             entries = backend.list_entries(path)
         except backend.ArchiveError as exc:
             self._show_error(str(exc))
             return
 
+        # Recarregar o mesmo arquivo mantém o caminho exibido (e a pilha).
+        display = self._display if same and self._display else str(path)
+        self._show_archive(path, entries, display)
+        self._toast(_("{name} aberto").format(name=path.name))
+
+    def _show_archive(
+        self, path: Path, entries: list[backend.Entry], display: str, folder: str = ""
+    ) -> None:
         self._archive = path
+        self._display = display
         self._entries = entries  # update entries for status bar
         self._archive_root = entries  # store all entries
-        self._current_archive_path = ""  # start at root
+        self._current_archive_path = folder
         self._fill_list(entries)
         self._apply_archive_filter()
         self._refresh_state()
+        self._update_address_bar()
+
+    # ------------------------------------------------- arquivos aninhados
+    def _open_nested(self, member: str) -> None:
+        """Abre na janela um arquivo compactado que está dentro do atual.
+
+        A cópia vem da sessão de "Ver" (F16-4): se o interno for alterado, ao
+        voltar o Arkivo oferece gravá-lo de volta no externo.
+        """
+        assert self._archive is not None
+        archive = self._archive
+        self._status_message.set_text(_("Abrindo {name}…").format(name=member))
+
+        def worker() -> None:
+            try:
+                path = self._views.extract(archive, member)
+                entries = backend.list_entries(path)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._show_error, _("Erro ao abrir: {error}").format(error=exc))
+            else:
+                GLib.idle_add(self._enter_nested, archive, member, path, entries)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _enter_nested(
+        self, outer: Path, member: str, path: Path, entries: list[backend.Entry]
+    ) -> bool:
+        if self._archive != outer:
+            return False  # o usuário trocou de arquivo enquanto extraía
+        self._nested.append(
+            _NestedLevel(
+                archive=outer,
+                entries=self._entries,
+                folder=self._current_archive_path,
+                member=member,
+                display=self._display or str(outer),
+            )
+        )
+        self._show_archive(path, entries, f"{self._display or outer} › {member}")
         self._toast(_("{name} aberto").format(name=path.name))
+        return False
+
+    def _leave_nested(self, then=None) -> None:
+        """Volta ao arquivo externo.
+
+        Primeiro resolve edições em itens vistos *dentro* do interno; depois,
+        já no externo, oferece gravar o interno se ele mudou.
+        """
+        if not self._nested:
+            if then is not None:
+                then()
+            return
+        inner = self._archive
+
+        def back_to_outer() -> None:
+            if inner is not None:
+                self._views.forget(inner)
+            level = self._nested.pop()
+            self._show_archive(level.archive, level.entries, level.display, level.folder)
+            self._check_views(then, closing=then is not None)
+
+        self._check_views(back_to_outer, closing=True)
 
     def _fill_list(self, entries: list[backend.Entry]) -> None:
         new_items = [items.EntryItem.from_entry(entry) for entry in entries]
@@ -1064,12 +1225,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _update_address_bar(self) -> None:
         if self._archive:
+            display = self._display or str(self._archive)
             if self._current_archive_path:
-                self._address.set_text(f"{self._archive.name} › {self._current_archive_path}")
-                self._up_button.set_visible(True)
+                self._address.set_text(f"{display} › {self._current_archive_path}")
             else:
-                self._address.set_text(str(self._archive))
-                self._up_button.set_visible(False)
+                self._address.set_text(display)
+            # Na raiz de um arquivo aninhado, "subir" volta ao externo.
+            self._up_button.set_visible(bool(self._current_archive_path or self._nested))
         else:
             self._address.set_text(_("Nenhum arquivo aberto"))
             self._up_button.set_visible(False)
@@ -1103,7 +1265,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._search_entry.set_visible(True)
             self._search_entry.grab_focus()
             return True
-        if keyval == Gdk.KEY_BackSpace and self._current_archive_path:
+        if keyval == Gdk.KEY_BackSpace and (self._current_archive_path or self._nested):
             self._go_up_directory()
             return True
         if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self._archive is not None:
@@ -1130,8 +1292,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._apply_archive_filter()
 
     def _go_up_directory(self) -> None:
-        """Navigate up one level in the archive."""
+        """Sobe uma pasta; na raiz de um arquivo aninhado, volta ao externo."""
         if not self._current_archive_path:
+            if self._nested:
+                self._leave_nested()
             return
         # Remove trailing slash and find parent
         path = self._current_archive_path.rstrip("/")
@@ -1142,27 +1306,140 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._apply_archive_filter()
 
     def _view_file(self, file_name: str) -> None:
-        """Extract file to temp and open with default application."""
+        """Extrai o item numa thread e o abre no aplicativo padrão.
+
+        A cópia fica na sessão até o arquivo (ou o app) ser fechado, e edições
+        salvas nela são oferecidas de volta ao arquivo compactado.
+        """
         if self._archive is None:
             return
-        import shutil
-        import tempfile
+        if _is_archive_name(file_name):
+            self._open_nested(file_name)
+            return
+        archive = self._archive
+        self._status_message.set_text(_("Abrindo {name}…").format(name=file_name))
 
-        temp_dir = Path(tempfile.mkdtemp(prefix="arkivo-view-"))
-        try:
-            backend.extract(self._archive, temp_dir, members=[file_name])
-            extracted = temp_dir / file_name
-            if extracted.is_file():
-                import subprocess
-
-                subprocess.Popen(["xdg-open", str(extracted)], start_new_session=True)
+        def worker() -> None:
+            try:
+                path = self._views.extract(archive, file_name)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._show_error, _("Erro ao abrir: {error}").format(error=exc))
             else:
-                self._toast(_("Não foi possível abrir o arquivo"))
-        except Exception as e:
-            self._show_error(_("Erro ao abrir: {error}").format(error=e))
-        finally:
-            # Clean up after a delay
-            GLib.timeout_add_seconds(30, lambda: shutil.rmtree(temp_dir, ignore_errors=True))
+                GLib.idle_add(self._on_view_ready, path)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_view_ready(self, path: Path) -> bool:
+        self._status_message.set_text("")
+        try:
+            _launch_default_app(path)
+        except GLib.Error as exc:
+            self._show_error(_("Erro ao abrir: {error}").format(error=exc))
+        return False
+
+    # ------------------------------------------------- edições em itens vistos
+    def _on_active_changed(self, *_args) -> None:
+        if self.is_active():
+            self._check_views()
+
+    def _check_views(self, then=None, *, closing: bool = False) -> None:
+        """Se algum item aberto com "Ver" foi editado, pergunta o que fazer.
+
+        ``then`` roda depois da resposta (e, ao atualizar, depois de gravar),
+        a menos que o usuário cancele. Sem edições, roda na hora.
+        """
+        if self._asking_views:
+            return
+        changed = self._views.modified(self._archive) if self._archive is not None else []
+        if not changed:
+            if then is not None:
+                then()
+            return
+
+        self._asking_views = True
+
+        def on_choice(response: str) -> None:
+            self._asking_views = False
+            if response == "update":
+                self._update_views(changed, then)
+                return
+            if response == "discard":
+                for item in changed:
+                    self._views.mark_seen(item)
+                if then is not None:
+                    then()
+            # "cancel"/fechar a pergunta: nada muda; pergunta de novo depois.
+
+        self._ask_update_views(changed, on_choice, closing=closing)
+
+    def _ask_update_views(self, items: list[OpenedItem], on_choice, closing: bool = False) -> None:
+        names = "\n".join(f"• {item.member}" for item in items[:5])
+        if len(items) > 5:
+            names += "\n" + _("… e mais {count}").format(count=len(items) - 5)
+        heading = _("Atualizar {name}?").format(name=items[0].archive.name)
+        body = (
+            (
+                _("Este item foi modificado:")
+                if len(items) == 1
+                else _("Estes itens foram modificados:")
+            )
+            + "\n"
+            + names
+        )
+        dialog = Adw.AlertDialog(heading=heading, body=body)
+        if closing:
+            dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("discard", _("Descartar alterações"))
+        dialog.add_response("update", _("Atualizar"))
+        dialog.set_response_appearance("update", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_appearance("discard", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("update")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, response: on_choice(response))
+        dialog.present(self)
+
+    def _update_views(self, items: list[OpenedItem], then=None) -> None:
+        """Grava as cópias editadas de volta no arquivo (na fila de tarefas)."""
+        blocked = [item for item in items if not self._views.can_update(item)]
+        if blocked:
+            for item in blocked:
+                self._views.mark_seen(item)
+            self._show_error(
+                _(
+                    "Não é possível atualizar {name} (formato ou ferramenta). "
+                    "A cópia editada está em:\n{path}\n"
+                    "Copie-a antes de fechar o arquivo."
+                ).format(name=blocked[0].archive.name, path=blocked[0].path)
+            )
+        items = [item for item in items if item not in blocked]
+        if not items:
+            if then is not None:
+                then()
+            return
+
+        archive = items[0].archive
+        task = Task.new_add(
+            f"update-{uuid.uuid4().hex[:8]}", str(archive), [item.member for item in items]
+        )
+
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                for item in items:
+                    self._views.update_archive(item, cancel=cancel)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+                GLib.idle_add(self._reload_if_open, archive)
+                if then is not None:
+                    GLib.idle_add(lambda: (then(), False)[1])
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._refresh_state()
 
     def _show_info(self) -> None:
         """Show file properties in a 2-column modal dialog."""
@@ -1180,14 +1457,31 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 break
 
     def _reload(self) -> None:
-        if self._archive is not None:
-            self.load_archive(self._archive)
+        """Relê o arquivo aberto mantendo a pasta atual, se ela ainda existir."""
+        if self._archive is None:
+            return
+        folder = self._current_archive_path
+        self.load_archive(self._archive)
+        if folder and any(e.name.startswith(folder) for e in self._entries):
+            self._current_archive_path = folder
+            self._apply_archive_filter()
+            self._update_address_bar()
 
     def _close_archive(self) -> None:
+        if self._nested:
+            self._leave_nested(self._close_archive)
+            return
+        self._check_views(self._close_archive_now, closing=True)
+
+    def _close_archive_now(self) -> None:
+        if self._archive is not None:
+            self._views.forget(self._archive)
         self._archive = None
+        self._display = ""
         self._entries = []
         self._store.remove_all()
         self._refresh_state()
+        self._update_address_bar()
 
     def _select_all(self) -> None:
         if self._archive is None:
@@ -1197,29 +1491,277 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._selection.select_all()
 
     def _on_drop(self, _target, value: Gdk.FileList, _x: float, _y: float) -> bool:
-        files = value.get_files()
-        if not files:
+        paths = [Path(f.get_path()) for f in value.get_files() if f.get_path()]
+        if not paths:
             return False
-        path = files[0].get_path()
-        if path is None:
-            return False
-        self.load_archive(Path(path))
+        self._handle_dropped_paths(paths)
         return True
+
+    def _handle_dropped_paths(self, paths: list[Path]) -> None:
+        """Soltar na janela segue o WinRAR.
+
+        Com um arquivo aberto, os itens são adicionados a ele (mesmo que sejam
+        outros arquivos compactados). Sem arquivo aberto, um único arquivo
+        compactado é aberto e qualquer outra coisa vai para "Novo arquivo".
+        """
+        if self._archive is not None:
+            if not backend.can_add_to(self._archive, self._tools):
+                self._show_error(
+                    _("Não é possível adicionar itens a {name}.").format(name=self._archive.name)
+                )
+                return
+            self._confirm_add(paths)
+            return
+        if len(paths) == 1 and _looks_like_archive(paths[0]):
+            self.load_archive(paths[0])
+            return
+        self._new_archive(sources=[str(p) for p in paths])
+
+    # ----------------------------------------------------------- adicionar
+    def _add_items(self) -> None:
+        """``Alt+A``: adiciona ao arquivo aberto ou, sem arquivo, cria um novo."""
+        if self._archive is None:
+            self._new_archive()
+            return
+        dialog = Adw.AlertDialog(
+            heading=_("Adicionar a {name}").format(name=self._archive.name),
+            body=_("Os itens serão gravados em “{folder}”.").format(
+                folder=self._current_archive_path or "/"
+            ),
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("folders", _("Pastas…"))
+        dialog.add_response("files", _("Arquivos…"))
+        dialog.set_default_response("files")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", self._on_add_kind_chosen)
+        dialog.present(self)
+
+    def _on_add_kind_chosen(self, _dialog: Adw.AlertDialog, response: str) -> None:
+        if response not in ("files", "folders"):
+            return
+        chooser = Gtk.FileDialog()
+        chooser.set_modal(True)
+        if response == "files":
+            chooser.set_title(_("Escolher arquivos para adicionar"))
+            chooser.open_multiple(self, None, self._on_add_chosen, "files")
+        else:
+            chooser.set_title(_("Escolher pastas para adicionar"))
+            chooser.select_multiple_folders(self, None, self._on_add_chosen, "folders")
+
+    def _on_add_chosen(self, chooser: Gtk.FileDialog, result, kind: str) -> None:
+        try:
+            if kind == "files":
+                files = chooser.open_multiple_finish(result)
+            else:
+                files = chooser.select_multiple_folders_finish(result)
+        except GLib.Error:
+            return
+        paths = [
+            Path(files.get_item(i).get_path())
+            for i in range(files.get_n_items())
+            if files.get_item(i).get_path()
+        ]
+        if paths:
+            self._add_paths(paths)
+
+    def _confirm_add(self, paths: list[Path]) -> None:
+        """Arrastar e soltar pede confirmação antes de alterar o arquivo."""
+        assert self._archive is not None
+        dialog = Adw.AlertDialog(
+            heading=_("Adicionar ao arquivo"),
+            body=_("Adicionar {count} item(ns) a {name}, em “{folder}”?").format(
+                count=len(paths),
+                name=self._archive.name,
+                folder=self._current_archive_path or "/",
+            ),
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("add", _("Adicionar"))
+        dialog.set_response_appearance("add", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("add")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, r: self._add_paths(paths) if r == "add" else None)
+        dialog.present(self)
+
+    def _add_paths(self, paths: list[Path]) -> None:
+        """Enfileira a adição de ``paths`` na pasta atual do arquivo aberto."""
+        if self._archive is None or not paths:
+            return
+        archive = self._archive
+        folder = self._current_archive_path
+
+        task = Task.new_add(f"add-{uuid.uuid4().hex[:8]}", str(archive), [str(p) for p in paths])
+
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                backend.add_to_archive(
+                    archive,
+                    paths,
+                    folder=folder,
+                    on_progress=lambda frac, msg: GLib.idle_add(
+                        self._safe_update_progress, task.id, frac, msg
+                    ),
+                    cancel=cancel,
+                )
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+                GLib.idle_add(self._reload_if_open, archive)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._progress.set_visible(True)
+        self._progress.set_fraction(0.0)
+        self._progress.set_text(_("Adicionando…"))
+        self._status_message.set_text(_("Adicionando…"))
+        self._refresh_state()
+
+    def _reload_if_open(self, archive: Path) -> bool:
+        if self._archive == archive:
+            self._reload()
+        return False
 
     # ------------------------------------------------------------- extrair
     def _choose_destination(self) -> None:
+        """``Alt+E``: diálogo "Caminho e opções de extração"."""
         if self._archive is None or self._busy:
             return
+        # Captura o estado agora: o diálogo é assíncrono e outro arquivo pode
+        # ser aberto antes da resposta (ex.: CLI com vários arquivos).
+        archive, members, entries = self._archive, self._selected_members(), self._entries
+        dialog = ExtractDialog(
+            self,
+            archive,
+            selected=len(members),
+            default_dest=self._extract_base() / backend.default_extract_dir(archive).name,
+        )
 
-        dialog = Gtk.FileDialog()
-        dialog.set_title(_("Escolha a pasta de destino"))
-        dialog.set_modal(True)
-        dialog.select_folder(self, None, self._on_destination_chosen)
+        def on_response(_dialog: ExtractDialog, response: str) -> None:
+            if response != "extract":
+                return
+            config = dialog.get_config()
+            if config is not None:
+                self._request_extract(
+                    config["dest"],
+                    config["overwrite"],
+                    archive=archive,
+                    members=members,
+                    entries=entries,
+                )
+
+        dialog.connect("response", on_response)
+        dialog.present(self)
+
+    def _extract_base(self) -> Path:
+        """Pasta real onde "aqui" fica: a do arquivo aberto ou, se ele está
+        dentro de outro, a do arquivo mais externo (nunca a cópia temporária)."""
+        assert self._archive is not None
+        top = self._nested[0].archive if self._nested else self._archive
+        return top.parent
 
     def _extract_here(self) -> None:
         if self._archive is None or self._busy:
             return
-        self._start_extract(self._archive.parent)
+        self._request_extract(self._extract_base(), "ask")
+
+    def _extract_to_folder(self) -> None:
+        """ "Extrair para “nome/”": pasta com o nome do arquivo, ao lado dele.
+
+        Como no WinRAR, uma pasta existente é reaproveitada; arquivos repetidos
+        passam pela pergunta de sobrescrita.
+        """
+        if self._archive is None or self._busy:
+            return
+        name = backend.default_extract_dir(self._archive).name
+        self._request_extract(self._extract_base() / name, "ask")
+
+    def _folder_item_label(self) -> str:
+        if self._archive is None:
+            return _("Extrair para a pasta do arquivo")
+        name = backend.default_extract_dir(self._archive).name
+        return _("Extrair para “{name}/”").format(name=name)
+
+    def _track_folder_item(self, menu: Gio.Menu) -> None:
+        """Acrescenta o item "Extrair para “nome/”" e guarda a posição dele."""
+        self._folder_label = self._folder_item_label()
+        self._folder_items.append((menu, menu.get_n_items()))
+        menu.append(self._folder_label, "win.extract-to-folder")
+
+    def _update_folder_items(self) -> None:
+        """O rótulo acompanha o arquivo aberto (Gio.Menu não tem rótulo dinâmico)."""
+        label = self._folder_item_label()
+        if label == self._folder_label:
+            return
+        self._folder_label = label
+        for menu, index in self._folder_items:
+            menu.remove(index)
+            menu.insert(index, label, "win.extract-to-folder")
+
+    def _request_extract(
+        self,
+        destination: Path,
+        overwrite: str,
+        *,
+        archive: Path | None = None,
+        members: list[str] | None = None,
+        entries: list[backend.Entry] | None = None,
+    ) -> None:
+        """Resolve "perguntar" e enfileira a extração.
+
+        Com ``overwrite="ask"``, os conflitos são calculados a partir da
+        listagem já carregada; só se houver algum o usuário é consultado. Sem
+        conflito, extrai em modo "pular", para que um arquivo que apareça no
+        meio do caminho também não seja sobrescrito.
+        """
+        archive = archive or self._archive
+        if archive is None:
+            return
+        if members is None:
+            members = self._selected_members()
+        if entries is None:
+            entries = self._entries
+
+        def start(mode: str) -> None:
+            if mode in backend.OVERWRITE_MODES:
+                self._start_extract(destination, mode, archive=archive, members=members)
+
+        if overwrite != "ask":
+            start(overwrite)
+            return
+        conflicts = backend.find_conflicts(entries, destination, members or None)
+        if conflicts:
+            self._ask_overwrite(conflicts, start)
+        else:
+            start("skip")
+
+    def _ask_overwrite(self, conflicts: list[str], on_choice) -> None:
+        """Pergunta uma vez para todos os conflitos (como "Sim para todos")."""
+        shown = "\n".join(f"• {name}" for name in conflicts[:5])
+        if len(conflicts) > 5:
+            shown += "\n" + _("… e mais {count}").format(count=len(conflicts) - 5)
+        heading = (
+            _("1 arquivo já existe no destino")
+            if len(conflicts) == 1
+            else _("{count} arquivos já existem no destino").format(count=len(conflicts))
+        )
+        dialog = Adw.AlertDialog(heading=heading, body=shown)
+        # Empilhados, os botões aparecem na ordem inversa: "Pular" (seguro) no
+        # topo e destacado; "Sobrescrever" em vermelho.
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("overwrite", _("Sobrescrever"))
+        dialog.add_response("rename", _("Renomear"))
+        dialog.add_response("skip", _("Pular"))
+        dialog.set_response_appearance("skip", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_response_appearance("overwrite", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("skip")
+        dialog.set_close_response("cancel")
+        dialog.connect("response", lambda _d, response: on_choice(response))
+        dialog.present(self)
 
     def _test_archive(self) -> None:
         """Testa a integridade do arquivo aberto."""
@@ -1239,13 +1781,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 # Use unrar t or 7z t to test integrity
                 tools = backend.detect_tools()
                 if tools.unrar and (backend.is_rar(archive) or not tools.sevenzip):
-                    cmd = [tools.unrar, "t"]
+                    cmd = [tools.unrar, "t", backend.NO_FILE_LISTS]
                     cmd.append("-p-")
                     cmd += ["--", str(archive)]
                 elif tools.sevenzip:
                     cmd = [tools.sevenzip, "t", "-y"]
                     cmd.append("-p-")
-                    cmd.append(str(archive))
+                    cmd += ["--", str(archive)]
                 else:
                     raise backend.ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
 
@@ -1357,19 +1899,18 @@ class ArkivoWindow(Adw.ApplicationWindow):
         dialog = CreateSFXDialog(self)
         dialog.present(self)
 
-    def _on_destination_chosen(self, dialog: Gtk.FileDialog, result) -> None:
-        try:
-            folder = dialog.select_folder_finish(result)
-        except GLib.Error:
-            return
-        if folder is None or folder.get_path() is None:
-            return
-        self._start_extract(Path(folder.get_path()))
-
-    def _start_extract(self, destination: Path) -> None:
-        assert self._archive is not None
-        archive = self._archive
-        members = self._selected_members()
+    def _start_extract(
+        self,
+        destination: Path,
+        overwrite: str = "skip",
+        *,
+        archive: Path | None = None,
+        members: list[str] | None = None,
+    ) -> None:
+        archive = archive or self._archive
+        assert archive is not None
+        if members is None:
+            members = self._selected_members()
 
         # Create task
         task_id = f"extract-{uuid.uuid4().hex[:8]}"
@@ -1386,6 +1927,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     archive,
                     destination,
                     members=members or None,
+                    overwrite=overwrite,
                     on_progress=lambda fraction, message: GLib.idle_add(
                         self._safe_update_progress, task.id, fraction, message
                     ),
@@ -1456,6 +1998,23 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._toast(_("Coluna {name} {state}").format(name=column_name, state=state))
 
     def _on_close_request(self, *_args) -> bool:
+        if self._nested and not self._closing_confirmed:
+            # Sai de cada nível (perguntando sobre edições) e fecha de novo.
+            self._leave_nested(self.close)
+            return True
+        if (
+            not self._closing_confirmed
+            and self._archive is not None
+            and self._views.modified(self._archive)
+        ):
+
+            def close_now() -> None:
+                self._closing_confirmed = True
+                self.close()
+
+            self._check_views(close_now, closing=True)
+            return True  # segura o fechamento até a resposta
+        self._views.cleanup()
         self._prefs["window_width"] = self.get_default_size()[0]
         self._prefs["window_height"] = self.get_default_size()[1]
         prefs.save(self._prefs)

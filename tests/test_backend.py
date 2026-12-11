@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import tarfile
 import tempfile
+import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from arkivo import backend
@@ -94,6 +97,86 @@ class SevenZipTest(unittest.TestCase):
             self.assertTrue(any(name.endswith("nota.txt") for name in names))
 
 
+class CompressedTarTest(unittest.TestCase):
+    """tar.gz/tar.bz2/tar.xz: criar, listar o conteúdo do tar e extrair."""
+
+    FORMATS = ("tar.gz", "tar.bz2", "tar.xz")
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-tar-"))
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        _make_samples(self.src)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _create(self, fmt: str, **kwargs: object) -> Path:
+        archive = self.tmp / f"amostra.{fmt}"
+        backend.create_archive(
+            archive, [self.src / "docs", self.src / "imagem.bin"], fmt=fmt, **kwargs
+        )
+        return archive
+
+    def test_create_list_extract_roundtrip(self) -> None:
+        for fmt in self.FORMATS:
+            with self.subTest(fmt=fmt):
+                archive = self._create(fmt, level=5)
+                entries = {e.name: e for e in backend.list_entries(archive)}
+                self.assertIn("docs", entries)
+                self.assertTrue(entries["docs"].is_dir)
+                self.assertIn("docs/nota.txt", entries)
+                self.assertEqual(entries["imagem.bin"].size, 2048)
+
+                dest = self.tmp / f"out-{fmt}"
+                progress: list[float | None] = []
+                backend.extract(archive, dest, on_progress=lambda f, _m, p=progress: p.append(f))
+                self.assertEqual(
+                    (dest / "docs" / "nota.txt").read_bytes(),
+                    (self.src / "docs" / "nota.txt").read_bytes(),
+                )
+                self.assertEqual(
+                    (dest / "imagem.bin").read_bytes(), (self.src / "imagem.bin").read_bytes()
+                )
+                self.assertEqual(progress[-1], 1.0)
+
+    def test_extract_selected_folder(self) -> None:
+        archive = self._create("tar.gz")
+        dest = self.tmp / "parcial"
+        backend.extract(archive, dest, members=["docs"])
+        self.assertTrue((dest / "docs" / "nota.txt").is_file())
+        self.assertFalse((dest / "imagem.bin").exists())
+
+    def test_lists_tar_made_by_system_tool(self) -> None:
+        archive = self.tmp / "sistema.tgz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(self.src / "docs", arcname="docs")
+        names = {e.name for e in backend.list_entries(archive)}
+        self.assertEqual(names, {"docs", "docs/nota.txt"})
+
+    def test_password_is_rejected(self) -> None:
+        with self.assertRaises(backend.ArchiveError):
+            self._create("tar.gz", password="segredo")
+        self.assertFalse((self.tmp / "amostra.tar.gz").exists())
+
+    def test_cancel_leaves_no_partial_file(self) -> None:
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(backend.ArchiveError):
+            self._create("tar.xz", cancel=cancel)
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["src"])
+
+    def test_unsafe_member_is_refused(self) -> None:
+        archive = self.tmp / "mal.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            info = tarfile.TarInfo("../fora.txt")
+            info.size = 0
+            tar.addfile(info)
+        with self.assertRaises(backend.UnsafeEntryError):
+            backend.extract(archive, self.tmp / "dest")
+        self.assertFalse((self.tmp / "fora.txt").exists())
+
+
 class FormatSizeTest(unittest.TestCase):
     def test_units(self) -> None:
         self.assertEqual(backend.format_size(0), "0 B")
@@ -104,3 +187,280 @@ class FormatSizeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OptionInjectionTest(unittest.TestCase):
+    """F11-11: nomes internos e de origem nunca viram switches do rar/7z."""
+
+    NAMES = ("-oEVIL", "@lista")
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-inj-"))
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        for name in self.NAMES:
+            (self.src / name).write_text(name, encoding="utf-8")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _roundtrip(self, fmt: str) -> None:
+        archive = self.tmp / f"amostra.{fmt}"
+        backend.create_archive(archive, [self.src / n for n in self.NAMES], fmt=fmt, level=1)
+        names = {e.name for e in backend.list_entries(archive)}
+        self.assertEqual(names, set(self.NAMES))
+
+        dest = self.tmp / f"out-{fmt}"
+        backend.extract(archive, dest, members=list(self.NAMES))
+        for name in self.NAMES:
+            self.assertEqual((dest / name).read_text(encoding="utf-8"), name)
+        self.assertEqual(
+            sorted(p.name for p in self.tmp.iterdir() if p.name.startswith("EVIL")), []
+        )
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_zip_members_with_switch_like_names(self) -> None:
+        self._roundtrip("zip")
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_rar_members_with_switch_like_names(self) -> None:
+        self._roundtrip("rar")
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_create_does_not_treat_source_as_switch(self) -> None:
+        source = self.src / "-sdel"
+        source.write_text("não apague", encoding="utf-8")
+        archive = self.tmp / "sdel.7z"
+        backend.create_archive(archive, [source], fmt="7z", level=1)
+        self.assertTrue(source.is_file(), "a origem foi apagada (-sdel virou switch)")
+        self.assertEqual({e.name for e in backend.list_entries(archive)}, {"-sdel"})
+
+
+@unittest.skipUnless(
+    backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+)
+class RarCommentTest(unittest.TestCase):
+    """F11-12: gravar e ler o comentário de um RAR."""
+
+    COMMENT = "olá ação ✓\nlinha com dois-pontos: sim\n\nArchive comment: fim"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-comment-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "x.txt").write_text("x", encoding="utf-8")
+        self.archive = self.tmp / "c.rar"
+        backend.create_archive(self.archive, [self.tmp / "x.txt"], level=1)
+
+    def test_without_comment_is_empty(self) -> None:
+        self.assertEqual(backend.get_comment(self.archive), "")
+
+    def test_set_then_get_roundtrip(self) -> None:
+        backend.set_comment(self.archive, self.COMMENT)
+        self.assertEqual(backend.get_comment(self.archive), self.COMMENT)
+        # O conteúdo do arquivo continua intacto.
+        self.assertEqual({e.name for e in backend.list_entries(self.archive)}, {"x.txt"})
+
+    def test_get_with_unrar_only(self) -> None:
+        backend.set_comment(self.archive, "comentário\nem duas linhas")
+        tools = backend.detect_tools()
+        only_unrar = backend.Toolset(unrar=tools.unrar, rar=None, sevenzip=tools.sevenzip)
+        with unittest.mock.patch.object(backend, "detect_tools", return_value=only_unrar):
+            self.assertEqual(backend.get_comment(self.archive), "comentário\nem duas linhas")
+
+    def test_replace_existing_comment(self) -> None:
+        backend.set_comment(self.archive, "primeiro")
+        backend.set_comment(self.archive, "segundo")
+        self.assertEqual(backend.get_comment(self.archive), "segundo")
+
+
+class AddToArchiveTest(unittest.TestCase):
+    """F16-1: adicionar itens a um arquivo existente (raiz ou subpasta)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-add-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.base = self.tmp / "base.txt"
+        self.base.write_text("base", encoding="utf-8")
+        self.src = self.tmp / "novos"
+        self.src.mkdir()
+        (self.src / "a.txt").write_text("a", encoding="utf-8")
+        (self.src / "dir").mkdir()
+        (self.src / "dir" / "b.txt").write_text("b", encoding="utf-8")
+        (self.src / "-sdel").write_text("hífen", encoding="utf-8")
+
+    def _sources(self) -> list[Path]:
+        return [self.src / "a.txt", self.src / "dir", self.src / "-sdel"]
+
+    def _names(self, archive: Path) -> set[str]:
+        return {e.name for e in backend.list_entries(archive) if not e.is_dir}
+
+    def _check(self, fmt: str) -> None:
+        archive = self.tmp / f"alvo.{fmt}"
+        backend.create_archive(archive, [self.base], fmt=fmt, level=1)
+
+        backend.add_to_archive(archive, self._sources())
+        self.assertEqual(self._names(archive), {"base.txt", "a.txt", "dir/b.txt", "-sdel"})
+        self.assertTrue((self.src / "-sdel").is_file(), "a origem foi apagada")
+
+        backend.add_to_archive(archive, [self.src / "a.txt", self.src / "dir"], folder="sub/pasta/")
+        self.assertLessEqual({"sub/pasta/a.txt", "sub/pasta/dir/b.txt"}, self._names(archive))
+
+        dest = self.tmp / f"out-{fmt}"
+        backend.extract(archive, dest)
+        self.assertEqual(
+            (dest / "sub" / "pasta" / "dir" / "b.txt").read_text(encoding="utf-8"), "b"
+        )
+        self.assertEqual((dest / "base.txt").read_text(encoding="utf-8"), "base")
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_add_to_zip(self) -> None:
+        self._check("zip")
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_add_to_7z(self) -> None:
+        self._check("7z")
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_add_to_rar(self) -> None:
+        self._check("rar")
+
+    def test_add_to_tar_is_refused(self) -> None:
+        archive = self.tmp / "alvo.tar.gz"
+        backend.create_archive(archive, [self.base], fmt="tar.gz", level=1)
+        with self.assertRaises(backend.ArchiveError):
+            backend.add_to_archive(archive, [self.src / "a.txt"])
+
+    def test_unsafe_folder_is_refused(self) -> None:
+        archive = self.tmp / "alvo.zip"
+        archive.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        for folder in ("../fora", "/abs", "a/../../b"):
+            with self.subTest(folder=folder), self.assertRaises(backend.UnsafeEntryError):
+                backend.add_to_archive(archive, [self.src / "a.txt"], folder=folder)
+
+    def test_adding_archive_to_itself_is_refused(self) -> None:
+        archive = self.tmp / "alvo.zip"
+        archive.write_bytes(b"PK\x05\x06" + b"\x00" * 18)
+        with self.assertRaises(backend.ArchiveError):
+            backend.add_to_archive(archive, [archive])
+
+    def test_can_add_to(self) -> None:
+        tools = backend.Toolset(unrar="unrar", rar=None, sevenzip="7z")
+        rar = self.tmp / "x.rar"
+        rar.write_bytes(b"Rar!\x1a\x07\x01\x00")
+        self.assertFalse(backend.can_add_to(rar, tools))
+        self.assertTrue(backend.can_add_to(rar, backend.Toolset("unrar", "rar", None)))
+        self.assertTrue(backend.can_add_to(self.tmp / "x.zip", tools))
+        self.assertFalse(backend.can_add_to(self.tmp / "x.tar.gz", tools))
+        self.assertFalse(
+            backend.can_add_to(self.tmp / "x.zip", backend.Toolset("unrar", "rar", None))
+        )
+
+
+@unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+class SevenZipFolderListingTest(unittest.TestCase):
+    """Pastas de um .7z precisam ser listadas como pastas (sem campo "Folder")."""
+
+    def test_7z_directories_are_dirs(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="arkivo-7zdir-"))
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "pasta" / "sub").mkdir(parents=True)
+        (tmp / "pasta" / "sub" / "f.txt").write_text("f", encoding="utf-8")
+        archive = tmp / "a.7z"
+        backend.create_archive(archive, [tmp / "pasta"], fmt="7z", level=1)
+        kinds = {e.name: e.is_dir for e in backend.list_entries(archive)}
+        self.assertEqual(kinds, {"pasta": True, "pasta/sub": True, "pasta/sub/f.txt": False})
+
+
+class OverwriteModeTest(unittest.TestCase):
+    """F16-2: sobrescrever, pular ou renomear ao extrair; detectar conflitos."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-ow-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        src = self.tmp / "src"
+        (src / "p").mkdir(parents=True)
+        (src / "a.txt").write_text("NOVO", encoding="utf-8")
+        (src / "p" / "b.txt").write_text("NOVO", encoding="utf-8")
+        self.sources = [src / "a.txt", src / "p"]
+
+    def _dest(self, name: str) -> Path:
+        dest = self.tmp / name
+        (dest / "p").mkdir(parents=True)
+        (dest / "a.txt").write_text("VELHO", encoding="utf-8")
+        return dest
+
+    def _files(self, dest: Path) -> dict[str, str]:
+        return {
+            str(p.relative_to(dest)): p.read_text(encoding="utf-8")
+            for p in dest.rglob("*")
+            if p.is_file()
+        }
+
+    def _check(self, fmt: str) -> None:
+        archive = self.tmp / f"t.{fmt}"
+        backend.create_archive(archive, self.sources, fmt=fmt, level=1)
+        entries = backend.list_entries(archive)
+
+        dest = self._dest(f"conf-{fmt}")
+        self.assertEqual(backend.find_conflicts(entries, dest), ["a.txt"])
+        self.assertEqual(backend.find_conflicts(entries, dest, members=["p"]), [])
+        self.assertEqual(backend.find_conflicts(entries, self.tmp / "nao-existe"), [])
+
+        dest = self._dest(f"skip-{fmt}")
+        backend.extract(archive, dest, overwrite="skip")
+        self.assertEqual(self._files(dest), {"a.txt": "VELHO", "p/b.txt": "NOVO"})
+
+        dest = self._dest(f"over-{fmt}")
+        backend.extract(archive, dest, overwrite="overwrite")
+        self.assertEqual(self._files(dest), {"a.txt": "NOVO", "p/b.txt": "NOVO"})
+
+        dest = self._dest(f"ren-{fmt}")
+        backend.extract(archive, dest, overwrite="rename")
+        files = self._files(dest)
+        self.assertEqual(files.pop("a.txt"), "VELHO")
+        self.assertEqual(files.pop("p/b.txt"), "NOVO")
+        self.assertEqual(list(files.values()), ["NOVO"], files)
+        renamed = next(iter(files))
+        self.assertTrue(renamed.startswith("a") and renamed.endswith(".txt"), renamed)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_zip(self) -> None:
+        self._check("zip")
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_rar(self) -> None:
+        self._check("rar")
+
+    def test_tar_gz(self) -> None:
+        self._check("tar.gz")
+
+    def test_invalid_mode(self) -> None:
+        archive = self.tmp / "t.tar.gz"
+        backend.create_archive(archive, self.sources, fmt="tar.gz")
+        with self.assertRaises(ValueError):
+            backend.extract(archive, self.tmp / "x", overwrite="ask")
+
+
+class DefaultExtractDirTest(unittest.TestCase):
+    """Destino padrão como no WinRAR: pasta com o nome do arquivo, ao lado dele."""
+
+    def test_names(self) -> None:
+        base = Path("/dados")
+        cases = {
+            "backup.rar": "backup",
+            "fotos.tar.gz": "fotos",
+            "a.b.zip": "a.b",
+            "docs.tgz": "docs",
+            "sem_extensao": "sem_extensao_extraido",
+            "filme.part1.rar": "filme",
+        }
+        for name, expected in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(backend.default_extract_dir(base / name), base / expected)
+
+    def test_relative_path_becomes_absolute(self) -> None:
+        self.assertEqual(backend.default_extract_dir("x.zip"), Path.cwd() / "x")

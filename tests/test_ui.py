@@ -12,6 +12,7 @@ import time
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 _HAS_DISPLAY = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
@@ -76,9 +77,17 @@ class WindowSmokeTest(unittest.TestCase):
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-ui-"))
+        # Nunca ler/gravar o histórico real do usuário durante os testes.
+        from arkivo import task_queue
+
+        history = mock.patch.object(task_queue, "HISTORY_FILE", self.tmp / "tarefas.json")
+        history.start()
+        self.addCleanup(history.stop)
         self.window = ArkivoWindow(application=self.app)
 
     def tearDown(self) -> None:
+        # Janelas nunca exibidas não disparam "unrealize": limpar à mão.
+        self.window._views.cleanup()
         self.window.destroy()
         import shutil
 
@@ -111,6 +120,38 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(self.window._stack.get_visible_child_name(), "list")
         self.assertGreaterEqual(self.window._store.get_n_items(), 1)
         self.assertEqual(self.window._title.get_title(), "amostra.zip")
+
+    def _enabled(self, *names: str) -> dict[str, bool]:
+        return {name: self.window.lookup_action(name).get_enabled() for name in names}
+
+    def test_action_states_without_archive(self) -> None:
+        """F11-13: sem arquivo, Adicionar e as opções de exibição ficam ativas."""
+        self.assertEqual(
+            self._enabled("add", "new", "toggle-icons", "show-column"),
+            {"add": True, "new": True, "toggle-icons": True, "show-column": True},
+        )
+        self.assertEqual(
+            self._enabled("view", "find", "extract"),
+            {"view": False, "find": False, "extract": False},
+        )
+
+    def test_action_states_with_archive_and_selection(self) -> None:
+        """F11-13: Adicionar, Ver e Localizar não podem ficar sempre cinza."""
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de listagem disponível")
+
+        self._load_samples()
+        self.assertEqual(
+            self._enabled("add", "find", "view", "toggle-icons", "show-column"),
+            {"add": True, "find": True, "view": False, "toggle-icons": True, "show-column": True},
+        )
+        self.window._selection.select_item(0, True)
+        self.assertTrue(self._enabled("view")["view"])
+        # Placeholders continuam desabilitados.
+        self.assertEqual(
+            self._enabled("wizard", "compare", "favorites", "prefs"),
+            {"wizard": False, "compare": False, "favorites": False, "prefs": False},
+        )
 
     def test_search_filters_items(self) -> None:
         if not backend.detect_tools().can_extract:
@@ -162,6 +203,479 @@ class WindowSmokeTest(unittest.TestCase):
             (dest / "pasta" / "a.txt").is_file(),
             f"conteúdo não extraído: {list(dest.rglob('*'))}",
         )
+
+    def _wait_queue(self) -> None:
+        done = _pump_until(
+            lambda: (
+                not any(
+                    task.status in ("pending", "running")
+                    for task in self.window._task_queue.get_tasks()
+                )
+            ),
+            timeout=30.0,
+        )
+        self.assertTrue(done, "fila de tarefas não terminou")
+
+    def test_add_into_current_folder_of_open_archive(self) -> None:
+        """F16-1: Adicionar grava na pasta em que o usuário está e recarrega."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+
+        self._load_samples()
+        self.window._enter_directory("pasta/")
+        novo = self.tmp / "novo.txt"
+        novo.write_text("novo", encoding="utf-8")
+
+        self.window._add_paths([novo])
+        self._wait_queue()
+        self.assertTrue(
+            _pump_until(lambda: any(e.name == "pasta/novo.txt" for e in self.window._entries)),
+            [e.name for e in self.window._entries],
+        )
+        # Recarregar mantém a pasta atual, como no WinRAR.
+        self.assertEqual(self.window._current_archive_path, "pasta/")
+
+    def test_drop_on_open_archive_asks_to_add(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+
+        self._load_samples()
+        other = self.tmp / "outro.zip"
+        _make_zip(other, [("x.txt", "x")])
+        with (
+            mock.patch.object(self.window, "_confirm_add") as confirm,
+            mock.patch.object(self.window, "load_archive") as load,
+        ):
+            self.window._handle_dropped_paths([other])
+        # Com um arquivo aberto, até outro .zip é adicionado (como no WinRAR).
+        confirm.assert_called_once_with([other])
+        load.assert_not_called()
+
+    def test_drop_without_archive(self) -> None:
+        archive = self.tmp / "abrir.zip"
+        _make_zip(archive, [("x.txt", "x")])
+        plain = self.tmp / "texto.txt"
+        plain.write_text("t", encoding="utf-8")
+
+        with mock.patch.object(self.window, "load_archive") as load:
+            self.window._handle_dropped_paths([archive])
+        load.assert_called_once_with(archive)
+
+        with mock.patch.object(self.window, "_new_archive") as new:
+            self.window._handle_dropped_paths([plain, archive])
+        new.assert_called_once_with(sources=[str(plain), str(archive)])
+
+    def test_add_disabled_for_compressed_tar(self) -> None:
+        tar = self.tmp / "a.tar.gz"
+        src = self.tmp / "t.txt"
+        src.write_text("t", encoding="utf-8")
+        backend.create_archive(tar, [src], fmt="tar.gz")
+        self.window.load_archive(tar)
+        self.assertFalse(self._enabled("add")["add"])
+
+    def _answer_overwrite(self, choice: str):
+        """Substitui a pergunta de sobrescrita por uma resposta fixa."""
+        calls: list[list[str]] = []
+
+        def fake(conflicts, on_choice):
+            calls.append(list(conflicts))
+            on_choice(choice)
+
+        return calls, mock.patch.object(self.window, "_ask_overwrite", side_effect=fake)
+
+    def _conflicting_dest(self) -> Path:
+        dest = self.tmp / "destino"
+        dest.mkdir()
+        (dest / "raiz.txt").write_text("VELHO", encoding="utf-8")
+        return dest
+
+    def test_extract_dialog_defaults(self) -> None:
+        """F16-2: destino padrão ao lado do arquivo e sobrescrita = perguntar."""
+        from arkivo.extract_dialog import ExtractDialog
+
+        archive = self.tmp / "amostra.zip"
+        _make_zip(archive, [("x.txt", "x")])
+        dialog = ExtractDialog(self.window, archive)
+        self.assertEqual(dialog.get_config(), {"dest": self.tmp / "amostra", "overwrite": "ask"})
+        dialog._dest_row.set_text("")
+        self.assertIsNone(dialog.get_config())
+
+    def test_extract_asks_and_skips_existing(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        dest = self._conflicting_dest()
+
+        calls, patch = self._answer_overwrite("skip")
+        with patch:
+            self.window._request_extract(dest, "ask")
+        self._wait_queue()
+        self.assertEqual(calls, [["raiz.txt"]])
+        self.assertEqual((dest / "raiz.txt").read_text(encoding="utf-8"), "VELHO")
+        self.assertTrue((dest / "pasta" / "a.txt").is_file())
+
+    def test_extract_cancel_on_conflict_does_nothing(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        dest = self._conflicting_dest()
+
+        _calls, patch = self._answer_overwrite("cancel")
+        with patch:
+            self.window._request_extract(dest, "ask")
+        self.assertEqual(self.window._task_queue.get_tasks(), [])
+        self.assertFalse((dest / "pasta").exists())
+
+    def test_extract_overwrite_when_confirmed(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        dest = self._conflicting_dest()
+
+        _calls, patch = self._answer_overwrite("overwrite")
+        with patch:
+            self.window._request_extract(dest, "ask")
+        self._wait_queue()
+        self.assertEqual((dest / "raiz.txt").read_text(encoding="utf-8"), "raiz")
+
+    def test_extract_without_conflict_does_not_ask(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        calls, patch = self._answer_overwrite("cancel")
+        with patch:
+            self.window._request_extract(self.tmp / "vazio", "ask")
+        self._wait_queue()
+        self.assertEqual(calls, [])
+        self.assertTrue((self.tmp / "vazio" / "raiz.txt").is_file())
+
+    def test_extract_here_asks_before_overwriting(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        archive = self._load_samples()
+        (archive.parent / "raiz.txt").write_text("VELHO", encoding="utf-8")
+
+        calls, patch = self._answer_overwrite("cancel")
+        with patch:
+            self.window._extract_here()
+        self.assertEqual(calls, [["raiz.txt"]])
+        self.assertEqual((archive.parent / "raiz.txt").read_text(encoding="utf-8"), "VELHO")
+
+    def _menu_labels(self, menu) -> list[str]:
+        labels: list[str] = []
+        for i in range(menu.get_n_items()):
+            label = menu.get_item_attribute_value(i, "label", None)
+            if label is not None:
+                labels.append(label.get_string())
+            for link in ("section", "submenu"):
+                child = menu.get_item_link(i, link)
+                if child is not None:
+                    labels.extend(self._menu_labels(child))
+        return labels
+
+    def test_extract_to_folder_menu_label_follows_archive(self) -> None:
+        """F16-3: o item mostra o nome da pasta, na barra de menus e no contexto."""
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de listagem disponível")
+        self.assertFalse(self._enabled("extract-to-folder")["extract-to-folder"])
+        self._load_samples()
+        self.assertTrue(self._enabled("extract-to-folder")["extract-to-folder"])
+        for menu in (self.window._menu_model, self.window._context_model):
+            self.assertIn("Extrair para “amostra/”", self._menu_labels(menu))
+
+    def test_extract_to_folder_creates_named_folder(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        calls, patch = self._answer_overwrite("cancel")
+        with patch:
+            self.window._extract_to_folder()
+        self._wait_queue()
+        self.assertEqual(calls, [])
+        self.assertEqual((self.tmp / "amostra" / "raiz.txt").read_text(encoding="utf-8"), "raiz")
+
+    def test_extract_to_existing_folder_asks_on_conflict(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        (self.tmp / "amostra").mkdir()
+        (self.tmp / "amostra" / "raiz.txt").write_text("VELHO", encoding="utf-8")
+        calls, patch = self._answer_overwrite("skip")
+        with patch:
+            self.window._extract_to_folder()
+        self._wait_queue()
+        self.assertEqual(calls, [["raiz.txt"]])
+        self.assertEqual((self.tmp / "amostra" / "raiz.txt").read_text(encoding="utf-8"), "VELHO")
+        self.assertTrue((self.tmp / "amostra" / "pasta" / "a.txt").is_file())
+
+    # ----------------------------------------------------------- F16-4: Ver
+    def _view(self, member: str) -> Path:
+        """Abre ``member`` com "Ver" e devolve o caminho entregue ao app padrão."""
+        launched: list[Path] = []
+        with mock.patch("arkivo.window._launch_default_app", side_effect=launched.append):
+            self.window._view_file(member)
+            # A extração roda em thread: nada é aberto antes do loop principal.
+            self.assertEqual(launched, [])
+            self.assertTrue(_pump_until(lambda: bool(launched)), "o item não foi aberto")
+        return launched[0]
+
+    def _answer_views(self, choice: str):
+        calls: list[list[str]] = []
+
+        def fake(items, on_choice, closing=False):
+            calls.append([item.member for item in items])
+            on_choice(choice)
+
+        return calls, mock.patch.object(self.window, "_ask_update_views", side_effect=fake)
+
+    def _present(self) -> None:
+        """Close/destroy só disparam seus sinais numa janela já exibida."""
+        self.window.present()
+        _pump_until(lambda: self.window.get_realized(), timeout=5.0)
+
+    @staticmethod
+    def _edit(path: Path, text: str) -> None:
+        stat = path.stat()
+        path.write_text(text, encoding="utf-8")
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 2_000_000_000))
+
+    def test_view_runs_in_background_and_keeps_copy(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        path = self._view("pasta/a.txt")
+        self.assertEqual(path.read_text(encoding="utf-8"), "a")
+        # A cópia continua lá (antes era apagada em 30 s)…
+        _pump_until(lambda: False, timeout=0.3)
+        self.assertTrue(path.is_file())
+        # …até o arquivo ser fechado.
+        self.window._close_archive()
+        self.assertFalse(path.exists())
+
+    def test_edited_item_is_written_back_on_focus(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._load_samples()
+        path = self._view("pasta/a.txt")
+        self._edit(path, "editado")
+
+        calls, patch = self._answer_views("update")
+        with patch:
+            self.window._check_views()
+        self._wait_queue()
+        self.assertEqual(calls, [["pasta/a.txt"]])
+        with zipfile.ZipFile(archive) as zf:
+            self.assertEqual(zf.read("pasta/a.txt").decode(), "editado")
+        # Respondido uma vez, não pergunta de novo.
+        calls2, patch2 = self._answer_views("update")
+        with patch2:
+            self.window._check_views()
+        self.assertEqual(calls2, [])
+
+    def test_close_archive_with_edit_asks_and_discard_keeps_archive(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        archive = self._load_samples()
+        path = self._view("raiz.txt")
+        self._edit(path, "descartar")
+
+        calls, patch = self._answer_views("discard")
+        with patch:
+            self.window._close_archive()
+        self.assertEqual(calls, [["raiz.txt"]])
+        self.assertIsNone(self.window._archive)
+        self.assertFalse(path.exists())
+        with zipfile.ZipFile(archive) as zf:
+            self.assertEqual(zf.read("raiz.txt").decode(), "raiz")
+
+    def test_cancel_keeps_archive_open(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        archive = self._load_samples()
+        path = self._view("raiz.txt")
+        self._edit(path, "x")
+        _calls, patch = self._answer_views("cancel")
+        with patch:
+            self.window._close_archive()
+        self.assertEqual(self.window._archive, archive)
+        self.assertTrue(path.is_file())
+
+    def test_quit_action_goes_through_close_request(self) -> None:
+        """Ctrl+Q não pode pular a pergunta sobre edições."""
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        self._present()
+        path = self._view("raiz.txt")
+        self._edit(path, "x")
+        with mock.patch.object(self.window, "_ask_update_views") as ask:
+            self.window.activate_action("win.quit", None)
+        ask.assert_called_once()
+        self.assertTrue(path.is_file())
+
+    def test_destroy_removes_view_copies(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        self._present()
+        path = self._view("raiz.txt")
+        self.window.destroy()
+        self.assertFalse(path.exists())
+
+    def test_window_close_with_edit_is_held_until_answer(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de extração disponível")
+        self._load_samples()
+        path = self._view("raiz.txt")
+        self._edit(path, "x")
+        with mock.patch.object(self.window, "_ask_update_views") as ask:
+            self.assertTrue(self.window._on_close_request(), "a janela fechou sem perguntar")
+        ask.assert_called_once()
+        self.assertTrue(path.is_file())
+
+    # ------------------------------------------------- F16-5: arquivo aninhado
+    def _nested_sample(self) -> Path:
+        inner = self.tmp / "inner.zip"
+        _make_zip(inner, [("dentro.txt", "dentro"), ("d/funda.txt", "funda")])
+        outer = self.tmp / "outer.zip"
+        with zipfile.ZipFile(outer, "w") as zf:
+            zf.writestr("raiz.txt", "raiz")
+            zf.write(inner, "sub/inner.zip")
+        inner.unlink()
+        self.window.load_archive(outer)
+        return outer
+
+    def _open_inner(self) -> None:
+        self.window._enter_directory("sub/")
+        with mock.patch("arkivo.window._launch_default_app") as launch:
+            self.window._view_file("sub/inner.zip")
+            self.assertTrue(
+                _pump_until(lambda: self.window._archive.name == "inner.zip"),
+                "o arquivo interno não foi aberto",
+            )
+        launch.assert_not_called()
+
+    def test_nested_archive_opens_in_window(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        outer = self._nested_sample()
+        self._open_inner()
+        names = {e.name for e in self.window._entries}
+        self.assertIn("dentro.txt", names)
+        address = self.window._address.get_text()
+        self.assertIn("outer.zip", address)
+        self.assertIn("inner.zip", address)
+        self.assertNotIn("arkivo-view", address, "endereço mostra o caminho temporário")
+        self.assertTrue(str(outer.parent) in address)
+        # Na raiz do interno ainda dá para subir (volta ao externo).
+        self.assertTrue(self.window._up_button.get_visible())
+
+    def test_go_up_from_nested_root_returns_to_outer_folder(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        outer = self._nested_sample()
+        self._open_inner()
+        self.window._enter_directory("d/")
+        self.window._go_up_directory()
+        self.assertEqual(self.window._archive.name, "inner.zip")
+        self.window._go_up_directory()
+        self.assertEqual(self.window._archive, outer)
+        self.assertEqual(self.window._current_archive_path, "sub/")
+        self.assertFalse(self.window._nested)
+
+    def test_backspace_at_nested_root_goes_up(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        outer = self._nested_sample()
+        self._open_inner()
+        handled = self.window._on_key_pressed(None, Gdk.KEY_BackSpace, 0, 0)
+        self.assertTrue(handled)
+        self.assertEqual(self.window._archive, outer)
+
+    def test_changed_nested_archive_offers_to_update_outer(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        outer = self._nested_sample()
+        self._open_inner()
+        novo = self.tmp / "novo.txt"
+        novo.write_text("novo", encoding="utf-8")
+        self.window._add_paths([novo])
+        self._wait_queue()
+
+        calls, patch = self._answer_views("update")
+        with patch:
+            self.window._go_up_directory()
+            self._wait_queue()
+        self.assertEqual(calls, [["sub/inner.zip"]])
+        self.assertEqual(self.window._archive, outer)
+        with zipfile.ZipFile(outer) as zf:
+            data = zf.read("sub/inner.zip")
+        nested = self.tmp / "conferir.zip"
+        nested.write_bytes(data)
+        with zipfile.ZipFile(nested) as zf:
+            self.assertIn("novo.txt", zf.namelist())
+
+    def test_close_while_nested_closes_everything(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._nested_sample()
+        self._open_inner()
+        copy = self.window._archive
+        self.window._close_archive()
+        self.assertIsNone(self.window._archive)
+        self.assertFalse(self.window._nested)
+        self.assertFalse(copy.exists())
+
+    def test_open_other_archive_while_nested_unwinds(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._nested_sample()
+        self._open_inner()
+        other = self.tmp / "outro.zip"
+        _make_zip(other, [("o.txt", "o")])
+        self.window.load_archive(other)
+        self.assertEqual(self.window._archive, other)
+        self.assertFalse(self.window._nested)
+        self.assertEqual(self.window._address.get_text(), str(other))
+
+    def test_window_close_while_nested_asks_about_changed_inner(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._nested_sample()
+        self._present()
+        self._open_inner()
+        novo = self.tmp / "novo.txt"
+        novo.write_text("novo", encoding="utf-8")
+        self.window._add_paths([novo])
+        self._wait_queue()
+        calls, patch = self._answer_views("cancel")
+        with patch:
+            self.assertTrue(self.window._on_close_request(), "fechou sem perguntar")
+        self.assertEqual(calls, [["sub/inner.zip"]])
+
+    def test_extract_destinations_from_nested_use_real_folder(self) -> None:
+        """Dentro de um aninhado, nada pode ir para a pasta temporária."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        from arkivo.extract_dialog import ExtractDialog
+
+        self._nested_sample()
+        self._open_inner()
+        self.window._extract_here()
+        self._wait_queue()
+        self.assertEqual((self.tmp / "dentro.txt").read_text(encoding="utf-8"), "dentro")
+
+        self.window._extract_to_folder()
+        self._wait_queue()
+        self.assertTrue((self.tmp / "inner" / "dentro.txt").is_file())
+
+        dialog = ExtractDialog(
+            self.window, self.window._archive, default_dest=self.window._extract_base() / "inner"
+        )
+        self.assertEqual(dialog.get_config()["dest"], self.tmp / "inner")
+        with mock.patch("arkivo.window.ExtractDialog") as dialog_cls:
+            self.window._choose_destination()
+        self.assertEqual(dialog_cls.call_args.kwargs["default_dest"], self.tmp / "inner")
 
     def test_fill_list_ten_thousand_items(self) -> None:
         from arkivo import items as items_module
@@ -276,8 +790,7 @@ class CreateArchiveDialogSourceTest(unittest.TestCase):
         self.dialog._remove_selected(None)
 
         store_items = [
-            self.dialog._store.get_string(i)
-            for i in range(self.dialog._store.get_n_items())
+            self.dialog._store.get_string(i) for i in range(self.dialog._store.get_n_items())
         ]
         self.assertEqual(len(store_items), len(self.dialog._sources))
         self.assertEqual([str(p) for p in self.dialog._sources], store_items)

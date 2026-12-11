@@ -70,6 +70,20 @@ class Task(GObject.Object):
         return task
 
     @classmethod
+    def new_add(cls, task_id: str, archive: str, sources: list[str]) -> Task:
+        task = cls()
+        task.id = task_id
+        task.type = "add"
+        task.status = "pending"
+        task.destination = archive
+        task.source = ", ".join(sources[:3]) + ("..." if len(sources) > 3 else "")
+        task.message = _("Adicionando {count} itens a {archive}").format(
+            archive=archive, count=len(sources)
+        )
+        task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        return task
+
+    @classmethod
     def new_test(cls, task_id: str, archive: str) -> Task:
         task = cls()
         task.id = task_id
@@ -169,36 +183,53 @@ class TaskQueue:
                 self._emit("task_changed", task)
 
     def finish_task(self, task_id: str, error: str | None = None) -> None:
+        """Chamado quando o worker termina (com ou sem erro).
+
+        É o único ponto que libera a fila: mesmo uma tarefa cancelada só
+        cede a vez quando o worker dela realmente acaba, para que nunca haja
+        dois processos rodando com limite 1.
+        """
         with self._lock:
             task = self._find_task(task_id)
-            if task:
-                if error:
-                    task.status = "error"
-                    task.error_message = error
-                    task.message = _("Erro: {error}").format(error=error)
-                else:
-                    task.status = "done"
-                    task.progress = 1.0
-                    task.message = _("Concluído")
-                self._emit("task_changed", task)
-                self._save_history()
+            if task is None:
+                return
+            if task.status == "cancelled":
+                # O worker reporta "Operação cancelada." como erro; o estado
+                # que o usuário escolheu prevalece.
+                pass
+            elif task.status != "running":
+                # Aviso repetido ou atrasado de uma tarefa já encerrada.
+                return
+            elif error:
+                task.status = "error"
+                task.error_message = error
+                task.message = _("Erro: {error}").format(error=error)
+            else:
+                task.status = "done"
+                task.progress = 1.0
+                task.message = _("Concluído")
+            self._emit("task_changed", task)
+            self._save_history()
+            if task is self._current_task:
                 self._current_task = None
                 self._process_next()
 
     def cancel_task(self, task_id: str) -> bool:
+        """Cancela uma tarefa pendente ou sinaliza a que está em execução.
+
+        A próxima tarefa só começa quando o worker cancelado chamar
+        :meth:`finish_task`.
+        """
         with self._lock:
             task = self._find_task(task_id)
-            if task and task.status in ("pending", "running"):
-                task.status = "cancelled"
-                task.message = _("Cancelado")
-                task.cancel()  # Signal the worker thread
-                self._emit("task_changed", task)
-                if task == self._current_task:
-                    self._current_task = None
-                    self._process_next()
-                self._save_history()
-                return True
-            return False
+            if task is None or task.status not in ("pending", "running"):
+                return False
+            task.status = "cancelled"
+            task.message = _("Cancelado")
+            task.cancel()  # sinaliza a thread worker
+            self._emit("task_changed", task)
+            self._save_history()
+            return True
 
     def cancel_all(self) -> None:
         with self._lock:
@@ -208,8 +239,6 @@ class TaskQueue:
                     task.message = _("Cancelado")
                     task.cancel()
                     self._emit("task_changed", task)
-            self._current_task = None
-            self._running = False
             self._save_history()
 
     def get_tasks(self) -> list[Task]:
