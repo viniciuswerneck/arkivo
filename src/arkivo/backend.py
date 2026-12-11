@@ -139,6 +139,11 @@ def _failure(text: str, default: str) -> ArchiveError:
     """Erro de um binário externo, com :class:`PasswordError` quando for senha."""
     if _PASSWORD_RE.search(text):
         return PasswordError(text.strip().splitlines()[-1] if text.strip() else "")
+    if "locked archive" in text.lower():
+        return ArchiveError(
+            "O arquivo está bloqueado e não pode mais ser alterado "
+            "(só extraído, testado ou convertido)."
+        )
     return ArchiveError(default)
 
 
@@ -1701,6 +1706,122 @@ def rename_in_archive(
         cmd = [tools.sevenzip, "rn", "-y", "-spd", *secret, "--", str(src), old, new]
     _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
     return new
+
+
+RECOVERY_PERCENT = 3  # padrão do WinRAR
+
+
+def _rar_tool(archive: str | os.PathLike[str]) -> tuple[str, Path]:
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+    if not (is_rar(src) or src.suffix.lower() == ".rar"):
+        raise ArchiveError("Só arquivos RAR podem ser protegidos ou bloqueados.")
+    rar = detect_tools().rar
+    if not rar:
+        raise ArchiveError("O binário 'rar' não está instalado.")
+    return rar, src
+
+
+def protect_archive(
+    archive: str | os.PathLike[str],
+    *,
+    percent: int = RECOVERY_PERCENT,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """ "Proteger" (``Alt+P``): acrescenta registro de recuperação (``rar rr``)."""
+    if not 1 <= percent <= 100:
+        raise ArchiveError("O registro de recuperação vai de 1% a 100%.")
+    rar, src = _rar_tool(archive)
+    secret, stdin_text = _write_password(password)
+    cmd = [rar, f"rr{percent}%", NO_FILE_LISTS, *(secret or ["-p-"]), "--", str(src)]
+    _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
+
+
+def lock_archive(
+    archive: str | os.PathLike[str],
+    *,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """ "Bloquear" (``Alt+L``): ``rar k``. Não tem volta: o RAR não aceita
+    mais alterações (adicionar, excluir, renomear, comentar, proteger).
+
+    O ``rar k`` descarta um registro de recuperação acrescentado depois da
+    criação; quando há um, ele é refeito na mesma chamada (``-rr``).
+    """
+    rar, src = _rar_tool(archive)
+    details = _rar_details(detect_tools().unrar or rar, src, password)
+    secret, stdin_text = _write_password(password)
+    keep = [f"-rr{RECOVERY_PERCENT}%"] if details.get("recovery") else []
+    cmd = [rar, "k", NO_FILE_LISTS, *keep, *(secret or ["-p-"]), "--", str(src)]
+    _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
+
+
+CONVERT_FORMATS = ("rar", "zip", "7z", "tar.gz", "tar.bz2", "tar.xz")
+
+
+def convert_archive(
+    archive: str | os.PathLike[str],
+    target: str | os.PathLike[str],
+    fmt: str,
+    *,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """ "Converter" (``Alt+Q``): recria ``archive`` como ``target`` em ``fmt``.
+
+    Extrai numa pasta temporária ao lado do destino (mesmo disco; o /tmp pode
+    ser pequeno), cria o novo arquivo, testa e apaga a pasta. O original não
+    muda. Com senha, o novo arquivo fica com a mesma senha (e nomes
+    criptografados, se o original os tinha e o formato permitir): converter
+    não pode tirar a proteção sem que se perceba.
+    """
+    src = Path(archive).expanduser().resolve()
+    dest = Path(target).expanduser().resolve()
+    fmt = fmt.lower()
+    if fmt not in CONVERT_FORMATS:
+        raise ArchiveError(f"Formato desconhecido: {fmt}")
+    if dest == src:
+        raise ArchiveError("O destino é o próprio arquivo.")
+    if dest.exists():
+        raise ArchiveError(f"Já existe {dest.name}. Escolha outro nome.")
+    entries = list_entries(src, password=password)
+    if not any(not e.is_dir for e in entries):
+        raise ArchiveError("O arquivo está vazio.")
+    encrypted = password is not None and any(e.encrypted for e in entries)
+    names_hidden = (
+        password is not None and archive_info(src, entries, password=password).encrypted_names
+    )
+    if (encrypted or names_hidden) and fmt in _TAR_FORMATS:
+        raise ArchiveError(
+            "O arquivo tem senha e o formato tar não suporta senha. Escolha 7z, ZIP ou RAR."
+        )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=".arkivo-convert-", dir=dest.parent))
+    try:
+        extract(src, stage, password=password, on_progress=on_progress, cancel=cancel)
+        sources = sorted(stage.iterdir())
+        try:
+            create_archive(
+                dest,
+                sources,
+                fmt=fmt,
+                password=password if (encrypted or names_hidden) else None,
+                encrypt_names=bool(names_hidden and fmt in ("rar", "7z")),
+                test_after=True,
+                on_progress=on_progress,
+                cancel=cancel,
+            )
+        except BaseException:
+            dest.unlink(missing_ok=True)  # não deixar um arquivo pela metade
+            raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
 
 
 def create_sfx(

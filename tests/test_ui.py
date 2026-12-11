@@ -637,6 +637,66 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(info.format, "ZIP")
         self.assertEqual((info.files, info.folders), (4, 2))
 
+    def test_winrar_shortcuts(self) -> None:
+        """F16-11: Alt+F localiza; Alt+P, Alt+L e Alt+Q existem."""
+        accels = {
+            "win.find": "<Alt>f",
+            "win.protect": "<Alt>p",
+            "win.lock": "<Alt>l",
+            "win.convert": "<Alt>q",
+        }
+        for action, accel in accels.items():
+            with self.subTest(action):
+                self.assertIn(accel, self.app.get_accels_for_action(action))
+        self.assertIn("<Control>f", self.app.get_accels_for_action("win.find"))
+        # Nenhum atalho repetido entre ações diferentes.
+        seen: dict[str, str] = {}
+        for action in self.window.list_actions():
+            for accel in self.app.get_accels_for_action(f"win.{action}"):
+                self.assertNotIn(accel, seen, f"{accel}: {seen.get(accel)} e {action}")
+                seen[accel] = action
+
+    def test_protect_and_lock_only_for_rar(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._load_samples()  # ZIP
+        self.window._refresh_state()
+        state = self._enabled("protect", "lock", "convert")
+        self.assertEqual((state["protect"], state["lock"]), (False, False))
+        self.assertTrue(state["convert"])
+
+    def test_lock_asks_first_then_locks(self) -> None:
+        tools = backend.detect_tools()
+        if not (tools.rar and tools.unrar):
+            self.skipTest("rar/unrar ausentes")
+        src = self.tmp / "x.txt"
+        src.write_text("x")
+        archive = self.tmp / "x.rar"
+        backend.create_archive(archive, [src], fmt="rar")
+        self._open(archive)
+        self.window._refresh_state()
+        self.assertTrue(self._enabled("lock")["lock"])
+        presented: list = []
+        with mock.patch.object(Adw.AlertDialog, "present", lambda d, *_a: presented.append(d)):
+            self.window.activate_action("win.lock", None)
+        self.assertEqual(len(presented), 1)  # pergunta antes; nada mudou ainda
+        self.assertFalse(backend.archive_info(archive, []).locked)
+        presented[0].emit("response", "lock")
+        self._wait_queue()
+        self.assertTrue(backend.archive_info(archive, []).locked)
+
+    def test_convert_creates_next_to_the_original(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._load_samples()
+        self.window._start_convert(archive, "7z")
+        self._wait_queue()
+        converted = self.tmp / "amostra.7z"
+        self.assertTrue(converted.is_file())
+        names = {e.name for e in backend.list_entries(converted)}
+        self.assertIn("pasta/a.txt", names)
+        self.assertEqual(self.window._archive, archive)  # continua no original
+
     def test_delete_disabled_for_read_only_formats(self) -> None:
         archive = self.tmp / "a.tar.gz"
         backend.create_archive(archive, [self._load_samples()], fmt="tar.gz")

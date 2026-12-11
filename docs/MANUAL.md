@@ -69,6 +69,9 @@ _(captura de tela do assistente de instalação)_
 | Excluir | `Del` |
 | Renomear | `F2` |
 | Informações do arquivo | `Alt+I` |
+| Proteger (registro de recuperação, RAR) | `Alt+P` |
+| Bloquear (RAR; não tem volta) | `Alt+L` |
+| Converter para outro formato | `Alt+Q` |
 | Localizar | `Ctrl+F` |
 | Assistente | `F1` |
 | Abrir | `Ctrl+O` |
@@ -95,6 +98,12 @@ A criação de RAR requer o binário `rar` no sistema (trialware, não redistrib
 novo arquivo. Ao excluir o último item, o `rar` apaga o próprio arquivo e o
 Arkivo o fecha. Um nome com `*` ou `?` não pode ser excluído de um RAR se
 alcançar outros itens (o `rar` trata esses caracteres como curinga).
+
+**Proteger** (`Alt+P`) acrescenta um registro de recuperação de 3% a um RAR,
+como o WinRAR; com ele, "Reparar" consegue recuperar danos. **Bloquear**
+(`Alt+L`) impede para sempre qualquer alteração no RAR (o registro de
+recuperação é mantido). **Converter** (`Alt+Q`) cria, ao lado do original, uma
+cópia em outro formato; se o original tem senha, a cópia fica com a mesma.
 
 No "Novo arquivo", o grupo **Opções** traz o que o WinRAR oferece na criação:
 dividir em volumes (100 MB, CD, FAT32, DVD ou um tamanho em MB), arquivo

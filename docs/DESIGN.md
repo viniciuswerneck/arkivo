@@ -75,6 +75,8 @@ Sete botões, nesta ordem (padrão WinRAR):
 | Excluir | remover do arquivo | `Del` | F5 |
 | Renomear | renomear dentro do arquivo | `F2` | F16-9 |
 | Informações | informações do arquivo compactado | `Alt+I` | F16-10 |
+| Proteger / Bloquear | registro de recuperação / impedir alterações (RAR) | `Alt+P` / `Alt+L` | F16-11 |
+| Converter | recriar em outro formato | `Alt+Q` | F16-11 |
 | Localizar | filtrar/buscar | `Ctrl+F` | F3 |
 | Assistente | fluxo guiado | `Alt+W` | F1 (placeholder) |
 

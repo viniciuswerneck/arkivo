@@ -190,6 +190,17 @@ FUTURE_ACTIONS = {
 }
 
 
+# Rótulos dos formatos no "Converter" (Alt+Q).
+_FORMAT_LABELS = {
+    "rar": "RAR",
+    "zip": "ZIP",
+    "7z": "7z",
+    "tar.gz": "tar.gz",
+    "tar.bz2": "tar.bz2",
+    "tar.xz": "tar.xz",
+}
+
+
 class ArkivoWindow(Adw.ApplicationWindow):
     __gtype_name__ = "ArkivoWindow"
 
@@ -280,6 +291,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("view", self._view_selected)
         self._add_action("info", self._show_info)
         self._add_action("archive-info", self._show_archive_info)
+        self._add_action("protect", self._protect_archive)
+        self._add_action("lock", self._lock_archive)
+        self._add_action("convert", self._convert_archive)
 
         for name in FUTURE_ACTIONS:
             # Nunca substituir uma ação real por um placeholder desabilitado.
@@ -310,7 +324,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "win.delete": ["Delete"],
             "win.rename": ["F2"],
             "win.archive-info": ["<Alt>i"],
-            "win.find": ["<Control>f"],
+            "win.find": ["<Control>f", "<Alt>f"],
+            "win.protect": ["<Alt>p"],
+            "win.lock": ["<Alt>l"],
+            "win.convert": ["<Alt>q"],
             "win.wizard": ["<Alt>w"],
             "win.select-all": ["<Control>a"],
             "win.refresh": ["F5"],
@@ -395,6 +412,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._track_folder_item(commands)
         commands.append(_("Testar"), "win.test")
         commands.append(_("Reparar"), "win.repair")
+        commands.append(_("Proteger…"), "win.protect")
+        commands.append(_("Bloquear…"), "win.lock")
         commands.append(_("Ver"), "win.view")
         commands.append(_("Excluir"), "win.delete")
         commands.append(_("Renomear…"), "win.rename")
@@ -406,6 +425,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         tools.append(_("Comentário…"), "win.comment")
         tools.append(_("Gerar SFX…"), "win.sfx")
         tools.append(_("Informações do arquivo"), "win.archive-info")
+        tools.append(_("Converter arquivo…"), "win.convert")
         tools.append(_("Comparar arquivos"), "win.compare")
         menu.append_submenu(_("Ferramentas"), tools)
 
@@ -961,6 +981,12 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "select-all": can_work,
             "info": can_work and has_single_selection,
             "archive-info": has_archive and self._loading is None,
+            "protect": can_work and is_rar and not self._nested and self._tools.rar is not None,
+            "lock": can_work and is_rar and not self._nested and self._tools.rar is not None,
+            "convert": can_work
+            and not self._nested
+            and bool(self._tools.can_extract)
+            and bool(self._convert_formats()),
             "rename": can_work
             and has_single_selection
             and archive is not None
@@ -1824,6 +1850,171 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return False
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ------------------------------------------- proteger, bloquear, converter
+    def _queue_archive_job(
+        self,
+        kind: str,
+        message: str,
+        job: Callable[[threading.Event], None],
+        *,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
+        """Enfileira uma operação sobre o arquivo aberto e recarrega no fim."""
+        archive = self._archive
+        assert archive is not None
+        task = Task()
+        task.id = f"{kind}-{uuid.uuid4().hex[:8]}"
+        task.type = kind
+        task.status = "pending"
+        task.source = str(archive)
+        task.message = message
+        task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                job(cancel)
+            except backend.ArchiveError as exc:
+                if isinstance(exc, backend.PasswordError):
+                    GLib.idle_add(self._forget_password, archive)
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+                GLib.idle_add(self._after_delete, archive)
+                if on_success is not None:
+                    GLib.idle_add(lambda: on_success() and False)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._status_message.set_text(message)
+        self._refresh_state()
+
+    def _protect_archive(self) -> None:
+        """``Alt+P``: acrescenta registro de recuperação (3%, como o WinRAR)."""
+        archive = self._archive
+        if archive is None or not backend.is_rar(archive) or self._nested:
+            return
+        password = self._password_for(archive)
+        self._queue_archive_job(
+            "protect",
+            _("Protegendo {name}").format(name=archive.name),
+            lambda cancel: backend.protect_archive(archive, password=password, cancel=cancel),
+            on_success=lambda: self._toast(_("Registro de recuperação adicionado.")),
+        )
+
+    def _lock_archive(self) -> None:
+        """``Alt+L``: bloqueia o RAR, depois de confirmar (não tem volta)."""
+        archive = self._archive
+        if archive is None or not backend.is_rar(archive) or self._nested:
+            return
+        dialog = Adw.AlertDialog(
+            heading=_("Bloquear arquivo"),
+            body=_(
+                "Depois de bloqueado, {name} não pode mais ser alterado: não será "
+                "possível adicionar, excluir, renomear, comentar nem proteger. "
+                "Isso não pode ser desfeito."
+            ).format(name=archive.name),
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("lock", _("Bloquear"))
+        dialog.set_response_appearance("lock", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+        dialog.connect(
+            "response",
+            lambda _d, response: self._start_lock(archive) if response == "lock" else None,
+        )
+        dialog.present(self)
+
+    def _start_lock(self, archive: Path) -> None:
+        if self._archive != archive:
+            return
+        password = self._password_for(archive)
+        self._queue_archive_job(
+            "lock",
+            _("Bloqueando {name}").format(name=archive.name),
+            lambda cancel: backend.lock_archive(archive, password=password, cancel=cancel),
+            on_success=lambda: self._toast(_("Arquivo bloqueado.")),
+        )
+
+    def _convert_formats(self) -> list[str]:
+        """Formatos que as ferramentas instaladas conseguem criar."""
+        available = []
+        for fmt in backend.CONVERT_FORMATS:
+            if fmt == "rar" and self._tools.rar is None:
+                continue
+            if fmt in ("zip", "7z") and self._tools.sevenzip is None:
+                continue
+            available.append(fmt)
+        return available
+
+    @staticmethod
+    def _converted_name(archive: Path, fmt: str) -> Path:
+        base = backend.default_extract_dir(archive).name
+        return archive.parent / f"{base}.{fmt}"
+
+    def _convert_archive(self) -> None:
+        """``Alt+Q``: converte o arquivo aberto para outro formato (ao lado)."""
+        archive = self._archive
+        formats = self._convert_formats()
+        if archive is None or self._nested or not formats:
+            return
+        current = backend.default_extract_dir(archive)
+        suffix = archive.name[len(current.name) :].lower().lstrip(".")
+        choices = [f for f in formats if f != suffix] or formats
+        dropdown = Gtk.DropDown.new_from_strings([_FORMAT_LABELS[f] for f in choices])
+        dropdown.update_property([Gtk.AccessibleProperty.LABEL], [_("Formato")])
+        target = Gtk.Label(xalign=0.0, wrap=True, selectable=True)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.append(dropdown)
+        box.append(target)
+
+        def chosen() -> str:
+            return choices[dropdown.get_selected()]
+
+        def update(*_args: object) -> None:
+            dest = self._converted_name(archive, chosen())
+            target.set_text(_("Será criado: {name}").format(name=dest.name))
+            dialog.set_response_enabled("convert", not dest.exists())
+            if dest.exists():
+                target.set_text(_("Já existe {name}.").format(name=dest.name))
+
+        dialog = Adw.AlertDialog(
+            heading=_("Converter arquivo"),
+            body=_("Converter {name} para:").format(name=archive.name),
+            extra_child=box,
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("convert", _("Converter"))
+        dialog.set_response_appearance("convert", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("convert")
+        dialog.set_close_response("cancel")
+        dropdown.connect("notify::selected", update)
+        update()
+        dialog.connect(
+            "response",
+            lambda _d, response: (
+                self._start_convert(archive, chosen()) if response == "convert" else None
+            ),
+        )
+        dialog.present(self)
+
+    def _start_convert(self, archive: Path, fmt: str) -> None:
+        if self._archive != archive:
+            return
+        dest = self._converted_name(archive, fmt)
+        password = self._password_for(archive)
+        self._queue_archive_job(
+            "convert",
+            _("Convertendo {name} → {dest}").format(name=archive.name, dest=dest.name),
+            lambda cancel: backend.convert_archive(
+                archive, dest, fmt, password=password, cancel=cancel
+            ),
+            on_success=lambda: self._toast(_("Criado {name}.").format(name=dest.name)),
+        )
 
     def _reload(self) -> None:
         """Relê o arquivo aberto mantendo a pasta atual, se ela ainda existir."""

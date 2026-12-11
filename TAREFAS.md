@@ -542,9 +542,24 @@ Regras:
     continuam em "Propriedades" no menu de contexto). Lido numa thread.
     Achado no caminho: 7z com vários itens não ficava sólido (uma chamada
     `7z a` por item); 7z e ZIP agora são criados numa chamada só.
-- [ ] **F16-11** Atalhos e comandos restantes do WinRAR
+- [~] **F16-11** Atalhos e comandos restantes do WinRAR
   - Aceite: `Alt+F` também localiza; Converter (`Alt+Q`), Proteger (`Alt+P`) e
     Bloquear (`Alt+L`) existem para RAR; atalhos conferidos numa instalação real
+  - → em andamento: **falta conferir os atalhos numa instalação real do
+    WinRAR** (não há uma disponível no ambiente de desenvolvimento; nenhum
+    atalho foi incluído "de memória").
+  - Feito: `Alt+F` localiza (além de `Ctrl+F`). `backend.protect_archive`
+    (`rar rr3%`), `lock_archive` (`rar k`) e `convert_archive` (extrai numa
+    pasta temporária ao lado do destino, cria, testa e apaga a pasta; o
+    original não muda; com senha, a cópia fica com a mesma senha e, em
+    RAR/7z, com os nomes cifrados se o original os tinha; tar com senha é
+    recusado; falha não deixa arquivo pela metade). Achado: o `rar k`
+    descarta um registro de recuperação acrescentado depois com `rr` (622 →
+    261 bytes) — o bloqueio o refaz com `-rr`. O "Locked archive" do rar
+    virou mensagem em português. Proteger e Bloquear no menu Comandos (só
+    RAR, fora de aninhado; Bloquear pede confirmação), Converter em
+    Ferramentas, com formatos conforme as ferramentas instaladas. Teste
+    garante que nenhum atalho se repete entre ações.
 - [ ] **F16-12** Modo navegador de pastas ⛔ decisão de produto pendente
   - Aceite: sem arquivo aberto, a lista mostra a pasta atual; dá para subir de
     nível e "Adicionar" com a seleção
@@ -607,3 +622,4 @@ Regras:
 | 2026-12-11 | — | **F16-8**: `Del` em ZIP/7z/tar; nomes com curinga não apagam itens vizinhos; 7z com nomes cifrados aceita vários itens e acréscimos; pastas implícitas aparecem na janela. 243 testes. |
 | 2026-12-11 | — | **F16-9**: `F2` renomeia em RAR/ZIP/7z/tar; nomes repetidos e curingas no RAR são recusados. 252 testes. |
 | 2026-12-11 | — | **F16-10**: `Alt+I` mostra as informações do arquivo inteiro; 7z com vários itens volta a ser sólido. 257 testes. |
+| 2026-12-11 | — | **F16-11** (em andamento): `Alt+F`, Proteger (`Alt+P`), Bloquear (`Alt+L`, mantendo o registro de recuperação) e Converter (`Alt+Q`, mantendo a senha). Falta conferir os atalhos numa instalação real do WinRAR. 267 testes. |

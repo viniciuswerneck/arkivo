@@ -7,6 +7,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Proteger (`Alt+P`), Bloquear (`Alt+L`) e Converter (`Alt+Q`)**, como no
+  WinRAR. Proteger acrescenta registro de recuperação a um RAR; Bloquear
+  impede alterações (pede confirmação e mantém o registro de recuperação);
+  Converter cria uma cópia em outro formato ao lado do original, com a mesma
+  senha. `Alt+F` também abre a busca.
 - **Informações do arquivo (`Alt+I`)**: formato e versão, sólido, registro de
   recuperação, bloqueio, nomes criptografados, número de arquivos e pastas,
   tamanho original e compactado (somando os volumes) e taxa.

@@ -906,8 +906,11 @@ class AddToArchiveTest(unittest.TestCase):
         )
 
 
-class ArchiveInfoTest(unittest.TestCase):
-    """F16-10: informações do arquivo inteiro, não só do item."""
+class _InfoFixture:
+    """Uma pasta e dois arquivos de 1000 bytes (F16-10/F16-11)."""
+
+    tmp: Path
+    sources: list[Path]
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
@@ -921,6 +924,10 @@ class ArchiveInfoTest(unittest.TestCase):
     def _info(self, archive: Path, password: str | None = None) -> backend.ArchiveInfo:
         entries = backend.list_entries(archive, password=password)
         return backend.archive_info(archive, entries, password=password)
+
+
+class ArchiveInfoTest(_InfoFixture, unittest.TestCase):
+    """F16-10: informações do arquivo inteiro, não só do item."""
 
     @unittest.skipUnless(
         backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
@@ -1007,6 +1014,107 @@ class ArchiveInfoTest(unittest.TestCase):
         self.assertEqual(rows["Pasta"], "/x")
         for absent in ("Registro de recuperação", "Bloqueado", "Volumes", "Método"):
             self.assertNotIn(absent, rows)
+
+
+class ProtectLockConvertTest(_InfoFixture, unittest.TestCase):
+    """F16-11: Proteger (Alt+P), Bloquear (Alt+L) e Converter (Alt+Q)."""
+
+    def _rar(self, **kwargs) -> Path:
+        target = self.tmp / "a.rar"
+        backend.create_archive(target, self.sources, fmt="rar", **kwargs)
+        return target
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_protect_then_lock_keeps_recovery_record(self) -> None:
+        archive = self._rar()
+        backend.protect_archive(archive)
+        self.assertTrue(self._info(archive).recovery)
+        # Sozinho, o "rar k" descartaria o registro acrescentado com "rr".
+        backend.lock_archive(archive)
+        info = self._info(archive)
+        self.assertEqual((info.locked, info.recovery), (True, True))
+        before = archive.read_bytes()
+        for change in (
+            lambda: backend.remove_from_archive(archive, ["b.txt"]),
+            lambda: backend.rename_in_archive(archive, "b.txt", "c.txt"),
+            lambda: backend.protect_archive(archive),
+        ):
+            with self.assertRaises(backend.ArchiveError) as ctx:
+                change()
+            self.assertIn("bloqueado", str(ctx.exception))
+        self.assertEqual(archive.read_bytes(), before)
+        backend.test_archive(archive)  # continua legível
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_protect_and_lock_with_encrypted_names(self) -> None:
+        archive = self._rar(password="abc", encrypt_names=True)
+        with self.assertRaises(backend.PasswordError):
+            backend.protect_archive(archive)
+        backend.protect_archive(archive, password="abc")
+        backend.lock_archive(archive, password="abc")
+        info = self._info(archive, "abc")
+        self.assertEqual((info.locked, info.recovery), (True, True))
+
+    def test_protect_and_lock_refuse_other_formats(self) -> None:
+        other = self.tmp / "a.zip"
+        other.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+        for call in (backend.protect_archive, backend.lock_archive):
+            with self.subTest(call.__name__), self.assertRaises(backend.ArchiveError):
+                call(other)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_convert_zip_to_7z_and_tar(self) -> None:
+        source = self.tmp / "a.zip"
+        backend.create_archive(source, self.sources, fmt="zip")
+        original = source.read_bytes()
+        for fmt in ("7z", "tar.xz"):
+            with self.subTest(fmt):
+                target = self.tmp / f"a.{fmt}"
+                backend.convert_archive(source, target, fmt)
+                names = {e.name.rstrip("/") for e in backend.list_entries(target)}
+                self.assertTrue({"b.txt", "pasta/a.txt"} <= names, names)
+        self.assertEqual(source.read_bytes(), original)  # o original não muda
+        with self.assertRaises(backend.ArchiveError):  # destino já existe
+            backend.convert_archive(source, self.tmp / "a.7z", "7z")
+        leftovers = [p.name for p in self.tmp.iterdir() if p.name.startswith(".arkivo-")]
+        self.assertEqual(leftovers, [])
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_convert_keeps_password_and_encrypted_names(self) -> None:
+        source = self.tmp / "s.7z"
+        backend.create_archive(source, self.sources, fmt="7z", password="abc", encrypt_names=True)
+        target = self.tmp / "t.zip"
+        backend.convert_archive(source, target, "zip", password="abc")
+        entries = backend.list_entries(target)
+        self.assertTrue(any(e.encrypted for e in entries))  # a senha foi junto
+        with self.assertRaises(backend.PasswordError):
+            backend.test_archive(target, password="errada")
+        backend.test_archive(target, password="abc")
+        target7 = self.tmp / "t.7z"
+        backend.convert_archive(source, target7, "7z", password="abc")
+        self.assertTrue(self._info(target7, "abc").encrypted_names)
+        with self.assertRaises(backend.ArchiveError):  # tar não tem senha
+            backend.convert_archive(source, self.tmp / "t.tar.gz", "tar.gz", password="abc")
+        self.assertFalse((self.tmp / "t.tar.gz").exists())
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_failed_conversion_leaves_nothing(self) -> None:
+        source = self.tmp / "a.zip"
+        backend.create_archive(source, self.sources, fmt="zip")
+        target = self.tmp / "a.7z"
+        with (
+            unittest.mock.patch.object(
+                backend, "test_archive", side_effect=backend.ArchiveError("falhou")
+            ),
+            self.assertRaises(backend.ArchiveError),
+        ):
+            backend.convert_archive(source, target, "7z")
+        self.assertFalse(target.exists())
+        self.assertEqual([p for p in self.tmp.iterdir() if p.name.startswith(".")], [])
 
 
 class ImpliedDirsTest(unittest.TestCase):
