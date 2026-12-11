@@ -7,6 +7,9 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Informações do arquivo (`Alt+I`)**: formato e versão, sólido, registro de
+  recuperação, bloqueio, nomes criptografados, número de arquivos e pastas,
+  tamanho original e compactado (somando os volumes) e taxa.
 - **Renomear dentro do arquivo (`F2`)** em RAR, ZIP, 7z e tar: pastas levam o
   conteúdo junto, e um nome que já existe na pasta é recusado.
 - **Excluir (`Del`) em ZIP, 7z e tar**, não só em RAR. Também funciona em
@@ -60,6 +63,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **7z com vários itens não ficava sólido** (comprimia pior): cada item era
+  adicionado numa chamada separada. 7z e ZIP agora são criados de uma vez.
 - **Excluir um item com `*` ou `?` no nome apagava outros**: excluir
   `a*b.txt` levava junto `aXb.txt`. No ZIP/7z/tar o nome agora é literal; no
   RAR, onde não há como evitar, a exclusão é recusada com explicação.

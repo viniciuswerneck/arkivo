@@ -906,6 +906,109 @@ class AddToArchiveTest(unittest.TestCase):
         )
 
 
+class ArchiveInfoTest(unittest.TestCase):
+    """F16-10: informações do arquivo inteiro, não só do item."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        src = self.tmp / "src"
+        (src / "pasta").mkdir(parents=True)
+        (src / "pasta" / "a.txt").write_text("a" * 1000)
+        (src / "b.txt").write_text("b" * 1000)
+        self.sources = sorted(src.iterdir())
+
+    def _info(self, archive: Path, password: str | None = None) -> backend.ArchiveInfo:
+        entries = backend.list_entries(archive, password=password)
+        return backend.archive_info(archive, entries, password=password)
+
+    @unittest.skipUnless(
+        backend.detect_tools().rar and backend.detect_tools().unrar, "rar/unrar ausentes"
+    )
+    def test_rar_flags(self) -> None:
+        plain = self.tmp / "plain.rar"
+        backend.create_archive(plain, self.sources, fmt="rar")
+        info = self._info(plain)
+        self.assertEqual(info.format, "RAR 5")
+        self.assertEqual((info.solid, info.recovery, info.locked), (False, False, False))
+        self.assertEqual((info.files, info.folders, info.size), (2, 1, 2000))
+        self.assertEqual(info.packed, plain.stat().st_size)
+        self.assertAlmostEqual(info.ratio or 0, plain.stat().st_size / 2000)
+
+        solid = self.tmp / "solid.rar"
+        backend.create_archive(
+            solid,
+            self.sources,
+            fmt="rar",
+            solid=True,
+            recovery_percent=3,
+            password="abc",
+            encrypt_names=True,
+        )
+        info = self._info(solid, "abc")
+        self.assertEqual((info.solid, info.recovery, info.encrypted_names), (True, True, True))
+        self.assertTrue(info.encrypted_items)
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_rar_volumes_are_summed(self) -> None:
+        big = self.tmp / "src" / "grande.bin"
+        big.write_bytes(os.urandom(300_000))
+        target = self.tmp / "vol.rar"
+        backend.create_archive(target, [big], fmt="rar", level=0, volume_size=100_000)
+        parts = sorted(self.tmp.glob("vol.part*.rar"))
+        self.assertGreater(len(parts), 1)
+        info = self._info(parts[0])
+        self.assertEqual(info.volumes, parts)
+        self.assertEqual(info.packed, sum(p.stat().st_size for p in parts))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_7z_zip_and_tar(self) -> None:
+        seven = self.tmp / "a.7z"
+        backend.create_archive(seven, self.sources, fmt="7z")  # 7z já é sólido
+        info = self._info(seven)
+        self.assertEqual(info.format, "7z")
+        self.assertTrue(info.solid)
+        self.assertIsNotNone(info.method)
+        self.assertIsNone(info.recovery)  # não se aplica
+
+        names = self.tmp / "n.7z"
+        backend.create_archive(names, self.sources, fmt="7z", password="abc", encrypt_names=True)
+        self.assertTrue(self._info(names, "abc").encrypted_names)
+
+        zipped = self.tmp / "a.zip"
+        backend.create_archive(zipped, self.sources, fmt="zip")
+        info = self._info(zipped)
+        self.assertEqual((info.format, info.solid), ("ZIP", False))
+        self.assertEqual((info.files, info.folders), (2, 1))
+
+        tarred = self.tmp / "a.tar.gz"
+        backend.create_archive(tarred, self.sources, fmt="tar.gz")
+        self.assertEqual(self._info(tarred).format, "tar (gz)")
+
+    def test_info_rows_hide_what_does_not_apply(self) -> None:
+        try:
+            from arkivo.archive_info_dialog import info_rows
+        except (ImportError, ValueError) as exc:  # sem GTK
+            self.skipTest(str(exc))
+        info = backend.ArchiveInfo(
+            path=Path("/x/a.zip"),
+            format="ZIP",
+            volumes=[Path("/x/a.zip")],
+            files=3,
+            folders=1,
+            size=4000,
+            packed=1000,
+            solid=False,
+        )
+        rows = dict(info_rows(info))
+        self.assertEqual(rows["Formato"], "ZIP")
+        self.assertEqual(rows["Sólido"], "Não")
+        self.assertEqual(rows["Taxa"], "25%")
+        self.assertEqual(rows["Pasta"], "/x")
+        for absent in ("Registro de recuperação", "Bloqueado", "Volumes", "Método"):
+            self.assertNotIn(absent, rows)
+
+
 class ImpliedDirsTest(unittest.TestCase):
     def test_folders_only_in_paths_become_entries(self) -> None:
         entries = [

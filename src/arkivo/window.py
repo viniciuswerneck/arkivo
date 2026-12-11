@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 import gi
@@ -22,6 +22,7 @@ gi.require_version("Notify", "0.7")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Notify, Pango  # noqa: E402
 
 from . import __version__, backend, items, prefs  # noqa: E402
+from .archive_info_dialog import ArchiveInfoDialog  # noqa: E402
 from .comment_dialog import CommentDialog  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
 from .extract_dialog import ExtractDialog  # noqa: E402
@@ -278,6 +279,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("find", self._show_find)
         self._add_action("view", self._view_selected)
         self._add_action("info", self._show_info)
+        self._add_action("archive-info", self._show_archive_info)
 
         for name in FUTURE_ACTIONS:
             # Nunca substituir uma ação real por um placeholder desabilitado.
@@ -307,6 +309,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "win.view": ["<Alt>v"],
             "win.delete": ["Delete"],
             "win.rename": ["F2"],
+            "win.archive-info": ["<Alt>i"],
             "win.find": ["<Control>f"],
             "win.wizard": ["<Alt>w"],
             "win.select-all": ["<Control>a"],
@@ -402,7 +405,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         tools = Gio.Menu()
         tools.append(_("Comentário…"), "win.comment")
         tools.append(_("Gerar SFX…"), "win.sfx")
-        tools.append(_("Informações"), "win.info")
+        tools.append(_("Informações do arquivo"), "win.archive-info")
         tools.append(_("Comparar arquivos"), "win.compare")
         menu.append_submenu(_("Ferramentas"), tools)
 
@@ -453,6 +456,12 @@ class ArkivoWindow(Adw.ApplicationWindow):
             ("user-trash-symbolic", _("Excluir"), "win.delete", _("Excluir do arquivo (Del)")),
             ("edit-find-symbolic", _("Localizar"), "win.find", _("Localizar (Ctrl+F)")),
             ("starred-symbolic", _("Assistente"), "win.wizard", _("Assistente (Alt+W)")),
+            (
+                "dialog-information-symbolic",
+                _("Informações"),
+                "win.archive-info",
+                _("Informações do arquivo (Alt+I)"),
+            ),
             ("application-x-executable-symbolic", _("SFX"), "win.sfx", _("Criar SFX (Alt+S)")),
         )
         self._toolbar_buttons = []
@@ -951,6 +960,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "refresh": can_work,
             "select-all": can_work,
             "info": can_work and has_single_selection,
+            "archive-info": has_archive and self._loading is None,
             "rename": can_work
             and has_single_selection
             and archive is not None
@@ -1779,6 +1789,41 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     dialog = PropertiesDialog(self, item)
                     dialog.present(self)
                 break
+
+    def _show_archive_info(self) -> None:
+        """``Alt+I``: informações do arquivo compactado inteiro (não do item).
+
+        Roda o ``unrar``/``7z`` numa thread; num arquivo aninhado, mostra o
+        interno (a cópia temporária).
+        """
+        archive = self._archive
+        if archive is None:
+            return
+        entries = list(self._entries)
+        password = self._password_for(archive)
+        self._status_message.set_text(_("Lendo informações…"))
+
+        def worker() -> None:
+            try:
+                info = backend.archive_info(archive, entries, password=password)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(done, None, str(exc))
+            else:
+                GLib.idle_add(done, info, None)
+
+        def done(info: backend.ArchiveInfo | None, error: str | None) -> bool:
+            self._status_message.set_text("")
+            if self._archive != archive:
+                return False  # fechado ou trocado enquanto lia
+            if info is None:
+                self._show_error(error or _("Não foi possível ler as informações."))
+            else:
+                if self._nested:
+                    info = replace(info, path=Path(self._display.rsplit(" › ", 1)[-1]))
+                ArchiveInfoDialog(info).present(self)
+            return False
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def _reload(self) -> None:
         """Relê o arquivo aberto mantendo a pasta atual, se ela ainda existir."""

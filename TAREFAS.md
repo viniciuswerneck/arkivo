@@ -37,8 +37,8 @@ Regras:
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **9** |
-| **Total** | | **105** | **88 (84%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **10** |
+| **Total** | | **105** | **89 (85%)** |
 
 ---
 
@@ -527,9 +527,21 @@ Regras:
     selecionado e o botão só ativo quando o nome muda. A seleção só do nome
     sem extensão ficou de fora: o diálogo reseleciona tudo ao receber o foco
     e não foi possível verificar uma correção sem sessão gráfica.
-- [ ] **F16-10** Informações do arquivo compactado (`Alt+I`)
+- [x] **F16-10** Informações do arquivo compactado (`Alt+I`)
   - Aceite: mostra formato/versão, sólido, registro de recuperação, bloqueio,
     nº de arquivos, tamanho total e taxa — do arquivo, não só do item
+  - ✅ `backend.archive_info` → `ArchiveInfo`: RAR pela linha `Details:` do
+    `unrar` (com a senha pela entrada padrão; sem ela, nomes cifrados ocultam
+    os demais atributos), demais formatos pelo cabeçalho do `7z l -slt`
+    (nomes cifrados detectados listando sem senha), tar pela extensão.
+    Contagens e tamanho original vêm da listagem; o compactado é o tamanho em
+    disco somando todos os volumes, e a taxa é compactado/original.
+    `ArchiveInfoDialog` (novo módulo) mostra só o que se aplica ao formato.
+    `Alt+I`, botão "Informações" na barra e Ferramentas → Informações do
+    arquivo (antes esse item abria as propriedades do item selecionado, que
+    continuam em "Propriedades" no menu de contexto). Lido numa thread.
+    Achado no caminho: 7z com vários itens não ficava sólido (uma chamada
+    `7z a` por item); 7z e ZIP agora são criados numa chamada só.
 - [ ] **F16-11** Atalhos e comandos restantes do WinRAR
   - Aceite: `Alt+F` também localiza; Converter (`Alt+Q`), Proteger (`Alt+P`) e
     Bloquear (`Alt+L`) existem para RAR; atalhos conferidos numa instalação real
@@ -594,3 +606,4 @@ Regras:
 | 2026-12-11 | — | **F11-4**: a extensão do Nautilus avisa (logging, `NAUTILUS_PYTHON_DEBUG`) quando fica inerte ou não acha/inicia o Arkivo. **Fase 11 concluída.** 229 testes. |
 | 2026-12-11 | — | **F16-8**: `Del` em ZIP/7z/tar; nomes com curinga não apagam itens vizinhos; 7z com nomes cifrados aceita vários itens e acréscimos; pastas implícitas aparecem na janela. 243 testes. |
 | 2026-12-11 | — | **F16-9**: `F2` renomeia em RAR/ZIP/7z/tar; nomes repetidos e curingas no RAR são recusados. 252 testes. |
+| 2026-12-11 | — | **F16-10**: `Alt+I` mostra as informações do arquivo inteiro; 7z com vários itens volta a ser sólido. 257 testes. |

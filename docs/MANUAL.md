@@ -68,6 +68,7 @@ _(captura de tela do assistente de instalação)_
 | Ver | `Alt+V` |
 | Excluir | `Del` |
 | Renomear | `F2` |
+| Informações do arquivo | `Alt+I` |
 | Localizar | `Ctrl+F` |
 | Assistente | `F1` |
 | Abrir | `Ctrl+O` |

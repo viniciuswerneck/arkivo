@@ -43,7 +43,7 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
 | 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe; arquivos compactados dentro de outros abrem na mesma janela |
 | 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |
-| ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W`, `Del`, `F2`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
+| ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W/I`, `Del`, `F2`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
 | ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
 | 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
 | 📋 **Fila de tarefas** | ✅ | Extração e criação em fila, painel retrátil, cancelar individual/todas, progresso por tarefa, histórico |
@@ -148,6 +148,7 @@ cd arkivo
 | `Alt+V` | Ver arquivo | Comandos → Ver |
 | `Del` | Excluir do arquivo | Comandos → Excluir |
 | `F2` | Renomear dentro do arquivo | Comandos → Renomear |
+| `Alt+I` | Informações do arquivo (formato, sólido, recuperação, bloqueio, tamanhos, taxa) | Ferramentas → Informações do arquivo |
 | `Ctrl+F` | Localizar/Buscar | Comandos → Localizar… |
 | `Alt+W` | Assistente | Comandos → Assistente |
 | `Ctrl+A` | Selecionar tudo | — |

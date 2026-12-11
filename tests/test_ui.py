@@ -614,6 +614,29 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(task.status, "error")
         self.assertEqual(archive.read_bytes(), before)
 
+    def test_archive_info_with_alt_i(self) -> None:
+        """F16-10: Alt+I mostra as informações do arquivo, sem item selecionado."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self.window._refresh_state()
+        self.assertFalse(self._enabled("archive-info")["archive-info"])  # sem arquivo
+        self._load_samples()
+        self.window._selection.unselect_all()
+        self.window._refresh_state()
+        self.assertTrue(self._enabled("archive-info")["archive-info"])
+        self.assertIn("<Alt>i", self.app.get_accels_for_action("win.archive-info"))
+        shown: list = []
+        with mock.patch(
+            "arkivo.window.ArchiveInfoDialog",
+            side_effect=lambda info: shown.append(info) or mock.Mock(),
+        ):
+            self.window.activate_action("win.archive-info", None)
+            self.assertTrue(_pump_until(lambda: bool(shown), timeout=10))
+        info = shown[0]
+        self.assertEqual(info.path, self.window._archive)
+        self.assertEqual(info.format, "ZIP")
+        self.assertEqual((info.files, info.folders), (4, 2))
+
     def test_delete_disabled_for_read_only_formats(self) -> None:
         archive = self.tmp / "a.tar.gz"
         backend.create_archive(archive, [self._load_samples()], fmt="tar.gz")

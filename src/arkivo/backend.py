@@ -474,11 +474,12 @@ def create_archive(
     - ``delete_sources``: apagar as origens depois de criar. O arquivo é sempre
       testado antes, e nada é apagado se o teste falhar.
 
-    Sem volumes, cada origem é adicionada em uma chamada própria, com ``cwd``
-    na pasta dela. Isso evita o comportamento de máscara recursiva do
+    No RAR sem volumes, cada origem é adicionada em uma chamada própria, com
+    ``cwd`` na pasta dela. Isso evita o comportamento de máscara recursiva do
     ``rar -r`` (que, ao receber ``a.txt``, varreria subpastas atrás de outros
-    ``a.txt``). Volumes não podem ser atualizados depois de criados, então com
-    ``volume_size`` tudo vai numa chamada só.
+    ``a.txt``). Com volumes (que não podem ser atualizados depois) e nos
+    formatos do 7z (onde cada chamada vira um bloco e o arquivo deixaria de
+    ser sólido), tudo vai numa chamada só.
     """
     target = Path(archive).expanduser().resolve()
     items = [Path(s).expanduser().resolve() for s in sources]
@@ -517,7 +518,9 @@ def create_archive(
             recovery_percent=recovery_percent,
             encrypt_names=encrypt_names,
         )
-        if volume_size:
+        # Volumes não podem ser atualizados depois; e no 7z cada chamada vira
+        # um bloco à parte (um 7z de vários itens não ficava sólido).
+        if volume_size or fmt != "rar":
             _create_in_one_call(binary, switches, target, items, on_progress, cancel, stdin_text)
         else:
             for item in items:
@@ -633,7 +636,10 @@ def _create_in_one_call(
     """
     names = [item.name for item in items]
     if len(set(names)) != len(names):
-        raise ArchiveError("Há itens com o mesmo nome em pastas diferentes; não dá para dividir.")
+        raise ArchiveError(
+            "Há itens com o mesmo nome em pastas diferentes; renomeie um deles ou crie "
+            "o arquivo em duas etapas."
+        )
     parents = {item.parent for item in items}
     if len(parents) == 1:
         cmd = [binary, *switches, "--", str(target), *names]
@@ -1149,6 +1155,155 @@ def _last_error(proc: subprocess.CompletedProcess[str]) -> str:
     text = (proc.stdout or "") + (proc.stderr or "")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     return lines[-1] if lines else ""
+
+
+@dataclass(frozen=True)
+class ArchiveInfo:
+    """Informações do arquivo compactado inteiro (``Alt+I`` do WinRAR).
+
+    ``None`` = não se aplica ao formato ou não foi possível saber.
+    """
+
+    path: Path
+    format: str
+    volumes: list[Path]
+    files: int
+    folders: int
+    size: int  # soma dos tamanhos originais
+    packed: int  # tamanho em disco, somando os volumes
+    method: str | None = None
+    solid: bool | None = None
+    recovery: bool | None = None
+    locked: bool | None = None
+    encrypted_names: bool | None = None
+    encrypted_items: bool = False
+
+    @property
+    def ratio(self) -> float | None:
+        """Tamanho compactado / original (como a "Taxa" do WinRAR)."""
+        return self.packed / self.size if self.size else None
+
+
+_SEVENZIP_TYPES = {"zip": "ZIP", "rar": "RAR 4", "rar5": "RAR 5", "gzip": "gzip", "bzip2": "bzip2"}
+
+
+def archive_info(
+    archive: str | os.PathLike[str],
+    entries: Sequence[Entry],
+    *,
+    password: str | None = None,
+) -> ArchiveInfo:
+    """Reúne as informações de ``archive``; ``entries`` é a listagem já feita.
+
+    O cabeçalho vem da linha ``Details:`` do ``unrar`` (RAR) ou do bloco do
+    arquivo no ``7z l -slt``; contagens e tamanhos, da listagem.
+    """
+    path = Path(archive).expanduser()
+    if not path.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {path}")
+    all_entries = with_implied_dirs(entries)
+    volumes = _volumes_of(path)
+    fields: dict[str, object] = {
+        "path": path,
+        "format": "",
+        "volumes": volumes,
+        "files": sum(1 for e in all_entries if not e.is_dir),
+        "folders": sum(1 for e in all_entries if e.is_dir),
+        "size": sum(e.size for e in all_entries if not e.is_dir),
+        "packed": sum(v.stat().st_size for v in volumes),
+        "encrypted_items": any(e.encrypted for e in entries),
+    }
+    tools = detect_tools()
+    compression = _tar_compression(path)
+    if compression:
+        fields["format"] = f"tar ({compression})"
+    elif is_rar(path) and tools.unrar:
+        fields.update(_rar_details(tools.unrar, path, password))
+    elif tools.sevenzip:
+        fields.update(_sevenzip_details(tools.sevenzip, path, password))
+    else:
+        fields["format"] = path.suffix.lstrip(".").upper() or "?"
+    return ArchiveInfo(**fields)  # type: ignore[arg-type]
+
+
+def _volumes_of(path: Path) -> list[Path]:
+    """Todos os volumes de ``nome.partN.rar`` ou ``nome.7z.001``; senão, só ele."""
+    stem, suffix = path.stem, path.suffix
+    if suffix.lower() == ".rar" and _PART_RE.search(stem):
+        base = _PART_RE.sub("", stem)
+        parts = sorted(path.parent.glob(glob.escape(base) + ".part*.rar"))
+        return [p for p in parts if _PART_RE.search(p.stem)] or [path]
+    if re.fullmatch(r"\.\d{3}", suffix):
+        parts = sorted(path.parent.glob(glob.escape(stem) + ".[0-9][0-9][0-9]"))
+        return parts or [path]
+    return [path]
+
+
+def _rar_details(unrar: str, path: Path, password: str | None) -> dict[str, object]:
+    """``Details: RAR 5, solid, recovery record, lock, encrypted headers``.
+
+    Com nomes criptografados e sem a senha, só ``encrypted headers`` aparece
+    (os demais atributos ficam ocultos); com ela, a linha vem completa.
+    """
+    secret, stdin_text = _read_password(password)
+    result = _capture([unrar, "l", *secret, "-c-", NO_FILE_LISTS, "--", str(path)], stdin_text)
+    details = ""
+    for line in result.stdout.splitlines():
+        if line.strip().lower().startswith("details:"):
+            details = line.split(":", 1)[1].strip()
+            break
+    parts = [part.strip().lower() for part in details.split(",")]
+    version = details.split(",", 1)[0].strip() or "RAR"
+    return {
+        "format": version,
+        "solid": "solid" in parts,
+        "recovery": "recovery record" in parts,
+        "locked": "lock" in parts,
+        "encrypted_names": "encrypted headers" in parts,
+    }
+
+
+def _sevenzip_details(sevenzip: str, path: Path, password: str | None) -> dict[str, object]:
+    """Bloco do arquivo no ``7z l -slt`` (antes da linha ``----------``)."""
+    cmd = [sevenzip, "l", "-slt"]
+    result = _capture([*cmd, "-p-", "--", str(path)])
+    # Sem senha, só um 7z com nomes criptografados recusa até a listagem.
+    names_locked = bool(_PASSWORD_RE.search(result.stdout + result.stderr))
+    if names_locked and password:
+        secret, stdin_text = _read_password(password)
+        result = _capture([*cmd, *secret, "--", str(path)], stdin_text)
+    header: dict[str, str] = {}
+    started = False
+    for line in result.stdout.splitlines():
+        if line.strip() == "--":
+            started = True
+            continue
+        if not started:
+            continue
+        if line.startswith("----------"):
+            break
+        key, sep, value = line.partition(" = ")
+        if sep:
+            header[key.strip()] = value.strip()
+    kind = header.get("Type", "")
+    flags = header.get("Characteristics", "").split()
+    details: dict[str, object] = {
+        "format": _SEVENZIP_TYPES.get(kind.lower(), kind or path.suffix.lstrip(".").upper()),
+        "method": header.get("Method") or None,
+    }
+    if "Solid" in header:
+        details["solid"] = header["Solid"] == "+"
+    elif kind.lower() == "zip":
+        details["solid"] = False  # ZIP nunca é sólido
+    if kind.lower().startswith("rar"):
+        details["solid"] = "Solid" in flags or header.get("Solid") == "+"
+        details["recovery"] = "Recovery" in flags
+        details["locked"] = "Lock" in flags
+    if kind.lower() == "7z" or names_locked:
+        details["encrypted_names"] = names_locked
+    if not kind and names_locked:
+        details["format"] = "7z"
+    return details
 
 
 def format_size(size: int) -> str:
