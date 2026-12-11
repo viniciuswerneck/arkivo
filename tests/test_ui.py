@@ -804,6 +804,30 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(self.window._archive, previous)
         self.assertEqual(self.window._password_for(previous), "segredo")
 
+    def test_cancel_long_extraction_starts_next_task(self) -> None:
+        """F11-8: cancelar um processo longo marca "cancelada" e a fila segue."""
+        archive = self._load_samples()
+        calls: list[str] = []
+
+        def fake_extract(_archive, destination, *, cancel=None, **_kwargs) -> None:
+            calls.append(Path(destination).name)
+            if Path(destination).name == "lenta":
+                backend._run(["sleep", "30"], on_progress=None, cancel=cancel)
+
+        with mock.patch.object(backend, "extract", side_effect=fake_extract):
+            self.window._start_extract(self.tmp / "lenta", archive=archive, members=[])
+            self.window._start_extract(self.tmp / "rapida", archive=archive, members=[])
+            tasks = self.window._task_queue.get_tasks()
+            slow, fast = tasks[-2], tasks[-1]
+            self.assertTrue(_pump_until(lambda: calls == ["lenta"], timeout=5))
+            start = time.monotonic()
+            self.window._task_queue.cancel_task(slow.id)
+            self._wait_queue()
+        self.assertLess(time.monotonic() - start, 5.0)
+        self.assertEqual(slow.status, "cancelled")
+        self.assertEqual(fast.status, "done")
+        self.assertEqual(calls, ["lenta", "rapida"])
+
     def _nested_sample(self) -> Path:
         inner = self.tmp / "inner.zip"
         _make_zip(inner, [("dentro.txt", "dentro"), ("d/funda.txt", "funda")])

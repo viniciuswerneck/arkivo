@@ -8,6 +8,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -613,6 +614,76 @@ class PasswordNotInArgvTest(unittest.TestCase):
         self.assertTrue(seen, "o processo do 7z não foi observado")
         self.assertFalse([text for text in seen if self.SECRET in text])
         self.assertTrue((self.tmp / "out" / "src" / "f2.bin").is_file())
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "usa sinais POSIX e /proc")
+class CancelTest(unittest.TestCase):
+    """F11-8: cancelar encerra o processo (e seus filhos) dentro da carência."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _cancel_after(self, delay: float) -> threading.Event:
+        event = threading.Event()
+        timer = threading.Timer(delay, event.set)
+        timer.start()
+        self.addCleanup(timer.cancel)
+        return event
+
+    def _pids(self, name: str) -> list[int]:
+        return [int(x) for x in (self.tmp / name).read_text().split()]
+
+    @staticmethod
+    def _alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        # Zumbi (já saiu, aguardando o pai) também conta como encerrado.
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text().split(")")[-1].split()[0]
+        except OSError:
+            return False
+        return state != "Z"
+
+    def test_silent_process_is_cancelled_promptly(self) -> None:
+        cmd = ["sh", "-c", f"echo $$ > {self.tmp / 'pid'}; exec sleep 30"]
+        start = time.monotonic()
+        with self.assertRaises(backend.CancelledError):
+            backend._run(cmd, on_progress=None, cancel=self._cancel_after(0.3))
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertFalse(self._alive(self._pids("pid")[0]))
+
+    def test_process_ignoring_sigterm_is_killed_with_its_children(self) -> None:
+        cmd = [
+            "sh",
+            "-c",
+            f"trap '' TERM; sleep 30 & echo $$ $! > {self.tmp / 'pids'}; wait",
+        ]
+        start = time.monotonic()
+        with (
+            unittest.mock.patch.object(backend, "CANCEL_GRACE", 0.3),
+            self.assertRaises(backend.CancelledError),
+        ):
+            backend._run(cmd, on_progress=None, cancel=self._cancel_after(0.3))
+        self.assertLess(time.monotonic() - start, 3.0)
+        time.sleep(0.1)
+        for pid in self._pids("pids"):
+            self.assertFalse(self._alive(pid), f"processo {pid} sobreviveu")
+
+    def test_output_and_errors_still_work(self) -> None:
+        seen: list[str] = []
+        backend._run(
+            ["sh", "-c", "echo 10%; echo 100%"],
+            on_progress=lambda _f, msg: seen.append(msg),
+            cancel=threading.Event(),
+        )
+        self.assertEqual(seen, ["10%", "100%"])
+        with self.assertRaises(backend.ArchiveError) as ctx:
+            backend._run(["sh", "-c", "echo deu ruim; exit 3"], on_progress=None, cancel=None)
+        self.assertNotIsInstance(ctx.exception, backend.CancelledError)
+        self.assertIn("deu ruim", str(ctx.exception))
 
 
 class TestArchiveTest(unittest.TestCase):

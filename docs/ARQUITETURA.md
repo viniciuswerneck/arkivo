@@ -84,8 +84,10 @@ confiável (`.rar` renomeado, `.sfx`). Ver ADR-003/004.
   esquecido quando o novo abre com sucesso.
 - Os binários rodam em sessão nova, sem terminal; a senha vai pela entrada
   padrão, nunca no `argv` (F11-7).
-- Cancelamento por `threading.Event`: o loop de leitura verifica a cada linha e
-  chama `proc.terminate()`.
+- Cancelamento por `threading.Event` (F11-8): a saída é lida numa thread à
+  parte e o pedido é verificado a cada 0,1 s, mesmo com o binário calado.
+  Cancelar manda SIGTERM ao grupo de processos (sessão própria), espera
+  `CANCEL_GRACE` (2 s), manda SIGKILL e só então levanta `CancelledError`.
 - Percentual vem de `(\d{1,3})%` na saída; sem percentual, a barra pulsa.
 - Fila (`TaskQueue`): só `finish_task` libera a vez. Cancelar marca a tarefa e
   sinaliza o worker, mas a próxima só começa quando ele termina; avisos

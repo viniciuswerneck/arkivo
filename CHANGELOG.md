@@ -56,6 +56,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Cancelar nem sempre parava a operação**: o pedido só era notado quando o
+  `7z`/`unrar` imprimia uma linha, então uma extração "calada" seguia até o
+  fim. Agora cancelar encerra o processo em até 2 segundos (à força, se
+  preciso) e a próxima tarefa da fila começa.
 - **Abrir ou recarregar um arquivo grande travava a janela** até a listagem
   terminar. Agora a lista é lida em segundo plano ("Abrindo nome…") e, se a
   abertura falhar, o arquivo que estava aberto continua funcionando.

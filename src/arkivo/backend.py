@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import glob
 import os
+import queue
 import re
 import shutil
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -47,6 +49,13 @@ class ArchiveError(RuntimeError):
 
 class UnsafeEntryError(ArchiveError):
     """Entrada com caminho inseguro (zip-slip, absoluto ou fora do destino)."""
+
+
+class CancelledError(ArchiveError):
+    """O usuário cancelou a operação."""
+
+    def __init__(self) -> None:
+        super().__init__("Operação cancelada.")
 
 
 class PasswordError(ArchiveError):
@@ -644,7 +653,7 @@ def test_archive(
             with _open_tar(src) as tar:
                 for member in tar:
                     if cancel is not None and cancel.is_set():
-                        raise ArchiveError("Operação cancelada.")
+                        raise CancelledError()
                     if member.isfile():
                         handle = tar.extractfile(member)
                         if handle is not None:
@@ -780,7 +789,7 @@ def _extract_tar(
             total = len(selected) or 1
             for index, member in enumerate(selected, start=1):
                 if cancel is not None and cancel.is_set():
-                    raise ArchiveError("Operação cancelada.")
+                    raise CancelledError()
                 # O filtro "data" recusa caminhos absolutos, "..", links para
                 # fora do destino e arquivos de dispositivo (PEP 706).
                 target = dest / _tar_name(member)
@@ -817,7 +826,7 @@ def _create_tar(
     def track(info: tarfile.TarInfo) -> tarfile.TarInfo:
         nonlocal done
         if cancel is not None and cancel.is_set():
-            raise ArchiveError("Operação cancelada.")
+            raise CancelledError()
         done += 1
         if on_progress is not None:
             on_progress(min(done / (total or 1), 1.0), info.name)
@@ -839,6 +848,11 @@ def _create_tar(
         partial.unlink(missing_ok=True)
 
 
+# Depois do SIGTERM, quanto esperar antes do SIGKILL (F11-8).
+CANCEL_GRACE = 2.0
+_POLL = 0.1
+
+
 def _run(
     cmd: list[str],
     *,
@@ -852,8 +866,13 @@ def _run(
     Sempre numa sessão nova, sem terminal: assim nenhum binário pergunta nada
     no terminal de onde o Arkivo foi aberto (e trava esperando). A senha, se
     houver, vai por ``stdin_text`` (veja :func:`_read_password`).
+
+    A saída é lida numa thread à parte, e o pedido de cancelamento é
+    verificado a cada décimo de segundo, mesmo que o binário fique calado
+    (o ``7z x`` passa longos trechos sem quebrar linha). Cancelar encerra o
+    grupo de processos e só retorna depois que ele saiu de fato.
     """
-    with subprocess.Popen(
+    proc = subprocess.Popen(
         cmd,
         stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
@@ -863,7 +882,20 @@ def _run(
         bufsize=1,
         cwd=cwd,
         start_new_session=True,
-    ) as proc:
+    )
+    lines: queue.Queue[str | None] = queue.Queue()
+
+    def reader() -> None:
+        assert proc.stdout is not None
+        try:
+            for line in proc.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    reader_thread = threading.Thread(target=reader, daemon=True)
+    reader_thread.start()
+    try:
         if stdin_text is not None and proc.stdin is not None:
             try:
                 proc.stdin.write(stdin_text)
@@ -871,19 +903,50 @@ def _run(
             except BrokenPipeError:
                 pass  # terminou sem ler (ex.: arquivo sem senha)
         buffers: list[str] = []
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            buffers.append(line.rstrip())
+        while True:
             if cancel is not None and cancel.is_set():
-                proc.terminate()
-                raise ArchiveError("Operação cancelada.")
+                _stop(proc)
+                raise CancelledError()
+            try:
+                line = lines.get(timeout=_POLL)
+            except queue.Empty:
+                continue
+            if line is None:
+                break
+            buffers.append(line.rstrip())
             if on_progress is not None:
                 on_progress(_percent(line), line.strip())
         code = proc.wait()
+    finally:
+        if proc.poll() is None:  # exceção inesperada: não deixar órfão
+            _stop(proc)
+        reader_thread.join(timeout=1)
+        if proc.stdout is not None:
+            proc.stdout.close()
 
+    if cancel is not None and cancel.is_set():
+        raise CancelledError()
     if code != 0:
         tail = "\n".join(buffers[-8:]).strip()
         raise _failure("\n".join(buffers), tail or f"Comando falhou (código {code}).")
+
+
+def _stop(proc: subprocess.Popen[str]) -> None:
+    """SIGTERM no grupo, carência de :data:`CANCEL_GRACE` s, depois SIGKILL.
+
+    O binário roda em sessão própria (``start_new_session``), então o grupo
+    tem o mesmo número do processo e inclui filhos que ele tenha criado.
+    """
+    for sig, wait in ((signal.SIGTERM, CANCEL_GRACE), (signal.SIGKILL, None)):
+        try:
+            os.killpg(proc.pid, sig)
+        except ProcessLookupError:
+            break
+        try:
+            proc.wait(timeout=wait)
+            break
+        except subprocess.TimeoutExpired:
+            continue
 
 
 def _percent(line: str) -> float | None:

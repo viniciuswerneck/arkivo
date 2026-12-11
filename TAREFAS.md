@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **11** |
+| 11 | Robustez do núcleo (P0) | 14 | **12** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **83 (79%)** |
+| **Total** | | **105** | **84 (80%)** |
 
 ---
 
@@ -285,9 +285,17 @@ Regras:
     entrada vazia. Senha com quebra de linha é recusada. Sem risco residual
     conhecido. `test_ps_does_not_show_password_during_extraction` varre
     `/proc/*/cmdline` durante uma extração real.
-- [ ] **F11-8** Cancelamento robusto
+- [x] **F11-8** Cancelamento robusto
   - Aceite: cancelar um `7z x` longo encerra o processo dentro do período de
     carência, marca a tarefa como cancelada e inicia a próxima
+  - ✅ O cancelamento só era visto quando o binário imprimia uma linha: um
+    processo calado (o `7z x` passa longos trechos sem quebrar linha) rodava
+    até o fim e a operação terminava "com sucesso"; um que ignorasse SIGTERM
+    prendia a fila. Agora a saída é lida numa thread, o pedido é verificado a
+    cada 0,1 s e o grupo de processos recebe SIGTERM, 2 s de carência e
+    SIGKILL; a função só retorna depois que o processo saiu. Novo
+    `backend.CancelledError`. Testes com processo calado, com processo que
+    ignora SIGTERM e cria filho, e na fila da janela (cancelada → próxima).
 - [ ] **F11-9** CLI: todos os arquivos e opções inválidas
   - Aceite: `arkivo --extract-here a.zip b.zip` extrai os dois uma vez cada;
     opção inválida imprime o uso e sai com código ≠ 0
@@ -538,3 +546,4 @@ Regras:
 | 2026-12-11 | — | **F11-6**: arquivos protegidos por senha abrem: a senha é pedida ao abrir (nomes cifrados) ou ao extrair/ver/testar/arrastar (conteúdo cifrado), conferida na hora e guardada só na sessão. 202 testes. |
 | 2026-12-11 | — | **F11-7**: a senha passa pela entrada padrão do `rar`/`unrar`/`7z`, nunca pela linha de comando (não aparece no `ps`), e os binários rodam sem terminal. 206 testes. |
 | 2026-12-11 | — | **F11-5**: abrir e recarregar listam numa thread; a janela não trava com arquivos grandes, aberturas superadas são descartadas e uma abertura que falha não estraga o arquivo anterior. 210 testes. |
+| 2026-12-11 | — | **F11-8**: cancelar encerra o processo em até 2 s (SIGTERM, carência, SIGKILL no grupo), mesmo calado ou ignorando o sinal; a fila marca "cancelada" e segue. 214 testes. |
