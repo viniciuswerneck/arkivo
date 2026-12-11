@@ -169,7 +169,7 @@ xvfb-run -a ./run.sh
 - ✅ Criação RAR → listagem → extração (round-trip) e RAR com senha
 - ✅ Criação ZIP via 7z → listagem, extração parcial e proteção contra zip-slip
 - ✅ Interface headless (GTK em Xvfb) e performance com 10 mil entradas
-- ✅ CLI (`--create`, `--extract`, `--extract-here`, `--destination`)
+- ✅ CLI (`--create`, `--extract`, `--extract-here`, `--extract-to-folder`, `--destination`, `--help`), com vários arquivos de uma vez
 - ✅ Extensão do Nautilus: API 3.x/4.x, resolução do executável e menu de contexto
 - ✅ `install.sh` executado de verdade em ambiente hermético: pacote por distro, privilégio (`sudo`/`doas`) e `--no-prompt`
 - ✅ Formatação de tamanhos e caminhos longos/não-UTF-8

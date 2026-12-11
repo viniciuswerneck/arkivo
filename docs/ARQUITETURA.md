@@ -4,7 +4,7 @@
 
 ```
 ┌──────────────────────────────────────────────────────────────┐
-│  app.py        Adw.Application, HANDLES_OPEN, ciclo de vida  │
+│  app.py        Adw.Application, linha de comando, ciclo vida │
 ├──────────────────────────────────────────────────────────────┤
 │  window.py     Gtk/Adw: menus, toolbar, ColumnView, status   │
 │                threads + GLib.idle_add (única ponte com UI)  │
@@ -23,7 +23,7 @@ e reutilização por CLI futura.
 
 | Módulo | Faz | Não faz |
 | :--- | :--- | :--- |
-| `app.py` | registra app id, ações globais, abre arquivo vindo do SO | lógica de arquivo |
+| `app.py` | registra app id, interpreta a linha de comando (`parse_args`, também na instância já aberta via `HANDLES_COMMAND_LINE`), abre arquivo vindo do SO, fila de extrações da CLI | lógica de arquivo |
 | `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |
 | `backend.py` | montar comandos, parsear saída, validar caminhos | tocar em widgets |
 | `viewer.py` | cópias de "Ver", detectar edição, gravar de volta, extração para arrastar (`ViewSession`) | tocar em widgets |

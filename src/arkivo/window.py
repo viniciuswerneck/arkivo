@@ -1190,19 +1190,23 @@ class ArkivoWindow(Adw.ApplicationWindow):
         path: Path,
         password: str | None = None,
         then: Callable[[], None] | None = None,
+        on_fail: Callable[[], None] | None = None,
     ) -> None:
         """Abre ``path``. ``then`` roda depois de aberto (a senha pode ser
-        pedida antes, de forma assíncrona)."""
+        pedida antes, de forma assíncrona); ``on_fail``, se não abrir (erro,
+        senha cancelada ou abertura superada)."""
         previous = self._archive
         same = previous is not None and Path(path).resolve() == previous.resolve()
         if previous is not None and not same and self._nested:
             # Abrir outro arquivo: antes, sair dos aninhados (cada nível pode
             # ter edições a gravar no externo).
-            self._leave_nested(lambda: self.load_archive(path, password, then))
+            self._leave_nested(lambda: self.load_archive(path, password, then, on_fail))
             return
         if previous is not None and not same and self._views.modified(previous):
             # Trocar de arquivo: antes, resolver edições pendentes do anterior.
-            self._check_views(lambda: self.load_archive(path, password, then), closing=True)
+            self._check_views(
+                lambda: self.load_archive(path, password, then, on_fail), closing=True
+            )
             return
         if password is None:
             password = self._password_for(path)
@@ -1217,9 +1221,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
             try:
                 entries = backend.list_entries(path, password)
             except backend.ArchiveError as exc:
-                GLib.idle_add(self._on_archive_listed, token, path, password, then, None, exc)
+                GLib.idle_add(
+                    self._on_archive_listed, token, path, password, then, on_fail, None, exc
+                )
             else:
-                GLib.idle_add(self._on_archive_listed, token, path, password, then, entries, None)
+                GLib.idle_add(
+                    self._on_archive_listed, token, path, password, then, on_fail, entries, None
+                )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1229,23 +1237,30 @@ class ArkivoWindow(Adw.ApplicationWindow):
         path: Path,
         password: str | None,
         then: Callable[[], None] | None,
+        on_fail: Callable[[], None] | None,
         entries: list[backend.Entry] | None,
         error: backend.ArchiveError | None,
     ) -> bool:
         if token is not self._loading:
-            return False  # outra abertura (ou o fechamento) veio depois
+            # Outra abertura (ou o fechamento) veio depois.
+            if on_fail is not None:
+                on_fail()
+            return False
         self._loading = None
         self._status_message.set_text("")
         if isinstance(error, backend.PasswordError):
             # Nomes criptografados: sem a senha nem a lista aparece.
             self._ask_password(
                 Path(path).name,
-                lambda pw: self.load_archive(path, pw, then),
+                lambda pw: self.load_archive(path, pw, then, on_fail),
                 wrong=password is not None,
+                on_cancel=on_fail,
             )
             return False
         if error is not None or entries is None:
             self._show_error(str(error))
+            if on_fail is not None:
+                on_fail()
             return False
 
         previous = self._archive
@@ -1278,9 +1293,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         return False
 
     def _ask_password(
-        self, name: str, on_password: Callable[[str], None], *, wrong: bool = False
+        self,
+        name: str,
+        on_password: Callable[[str], None],
+        *,
+        wrong: bool = False,
+        on_cancel: Callable[[], None] | None = None,
     ) -> None:
-        """Pede a senha de ``name``; ``on_password`` só é chamado com texto."""
+        """Pede a senha de ``name``; ``on_password`` só é chamado com texto,
+        ``on_cancel`` quando o usuário desiste."""
         body = (
             _("Senha incorreta. Digite novamente a senha de {name}.")
             if wrong
@@ -1303,6 +1324,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
             text = entry.get_text()
             if response == "ok" and text:
                 on_password(text)
+            elif on_cancel is not None:
+                on_cancel()
 
         dialog.connect("response", on_response)
         dialog.present(self)
@@ -1314,12 +1337,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         entries: list[backend.Entry],
         members: list[str] | None,
         then: Callable[[str | None], None],
+        *,
+        on_abort: Callable[[], None] | None = None,
     ) -> None:
         """Chama ``then(senha)`` quando os itens podem ser lidos.
 
         Se algum item envolvido estiver criptografado e a senha ainda não for
         conhecida, pede e confere a senha (testando o menor item cifrado)
-        antes; senha errada pergunta de novo, cancelar não faz nada.
+        antes; senha errada pergunta de novo. Cancelar ou erro ao conferir
+        chamam ``on_abort``, se houver.
         """
         known = self._password_for(archive)
         if known is not None or not backend.needs_password(entries, members or None):
@@ -1327,7 +1353,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         def ask(wrong: bool) -> None:
-            self._ask_password(archive.name, check, wrong=wrong)
+            self._ask_password(archive.name, check, wrong=wrong, on_cancel=on_abort)
 
         def check(password: str) -> None:
             self._status_message.set_text(_("Conferindo a senha…"))
@@ -1348,6 +1374,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._status_message.set_text("")
             if error:
                 self._show_error(error)
+                if on_abort is not None:
+                    on_abort()
             elif password is None:
                 ask(True)
             else:
@@ -1971,9 +1999,15 @@ class ArkivoWindow(Adw.ApplicationWindow):
         return False
 
     # ------------------------------------------------------------- extrair
-    def _choose_destination(self) -> None:
-        """``Alt+E``: diálogo "Caminho e opções de extração"."""
+    def _choose_destination(self, on_done: Callable[[], None] | None = None) -> None:
+        """``Alt+E``: diálogo "Caminho e opções de extração".
+
+        ``on_done`` (vale para as três formas de extrair) é chamado quando o
+        pedido termina: extração na fila, ou desistência/erro no caminho.
+        """
         if self._archive is None or self._busy:
+            if on_done is not None:
+                on_done()
             return
         # Captura o estado agora: o diálogo é assíncrono e outro arquivo pode
         # ser aberto antes da resposta (ex.: CLI com vários arquivos).
@@ -1986,17 +2020,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
         )
 
         def on_response(_dialog: ExtractDialog, response: str) -> None:
-            if response != "extract":
+            config = dialog.get_config() if response == "extract" else None
+            if config is None:
+                if on_done is not None:
+                    on_done()
                 return
-            config = dialog.get_config()
-            if config is not None:
-                self._request_extract(
-                    config["dest"],
-                    config["overwrite"],
-                    archive=archive,
-                    members=members,
-                    entries=entries,
-                )
+            self._request_extract(
+                config["dest"],
+                config["overwrite"],
+                archive=archive,
+                members=members,
+                entries=entries,
+                on_done=on_done,
+            )
 
         dialog.connect("response", on_response)
         dialog.present(self)
@@ -2008,21 +2044,25 @@ class ArkivoWindow(Adw.ApplicationWindow):
         top = self._nested[0].archive if self._nested else self._archive
         return top.parent
 
-    def _extract_here(self) -> None:
+    def _extract_here(self, on_done: Callable[[], None] | None = None) -> None:
         if self._archive is None or self._busy:
+            if on_done is not None:
+                on_done()
             return
-        self._request_extract(self._extract_base(), "ask")
+        self._request_extract(self._extract_base(), "ask", on_done=on_done)
 
-    def _extract_to_folder(self) -> None:
+    def _extract_to_folder(self, on_done: Callable[[], None] | None = None) -> None:
         """ "Extrair para “nome/”": pasta com o nome do arquivo, ao lado dele.
 
         Como no WinRAR, uma pasta existente é reaproveitada; arquivos repetidos
         passam pela pergunta de sobrescrita.
         """
         if self._archive is None or self._busy:
+            if on_done is not None:
+                on_done()
             return
         name = backend.default_extract_dir(self._archive).name
-        self._request_extract(self._extract_base() / name, "ask")
+        self._request_extract(self._extract_base() / name, "ask", on_done=on_done)
 
     def _folder_item_label(self) -> str:
         if self._archive is None:
@@ -2054,6 +2094,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         archive: Path | None = None,
         members: list[str] | None = None,
         entries: list[backend.Entry] | None = None,
+        on_done: Callable[[], None] | None = None,
     ) -> None:
         """Resolve "perguntar" e enfileira a extração.
 
@@ -2064,6 +2105,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         """
         archive = archive or self._archive
         if archive is None:
+            if on_done is not None:
+                on_done()
             return
         if members is None:
             members = self._selected_members()
@@ -2073,9 +2116,10 @@ class ArkivoWindow(Adw.ApplicationWindow):
             archive,
             entries,
             members or None,
-            lambda _pw: self._request_extract_now(
-                destination, overwrite, archive, members, entries
+            lambda password: self._request_extract_now(
+                destination, overwrite, archive, members, entries, password, on_done
             ),
+            on_abort=on_done,
         )
 
     def _request_extract_now(
@@ -2085,10 +2129,18 @@ class ArkivoWindow(Adw.ApplicationWindow):
         archive: Path,
         members: list[str],
         entries: list[backend.Entry],
+        password: str | None = None,
+        on_done: Callable[[], None] | None = None,
     ) -> None:
         def start(mode: str) -> None:
+            # A senha vai junto: até a resposta chegar, outro arquivo pode ter
+            # sido aberto (e a senha deste, esquecida).
             if mode in backend.OVERWRITE_MODES:
-                self._start_extract(destination, mode, archive=archive, members=members)
+                self._start_extract(
+                    destination, mode, archive=archive, members=members, password=password
+                )
+            if on_done is not None:
+                on_done()
 
         if overwrite != "ask":
             start(overwrite)
@@ -2262,6 +2314,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         *,
         archive: Path | None = None,
         members: list[str] | None = None,
+        password: str | None = None,
     ) -> None:
         archive = archive or self._archive
         assert archive is not None
@@ -2271,7 +2324,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Create task
         task_id = f"extract-{uuid.uuid4().hex[:8]}"
         task = Task.new_extract(task_id, str(archive), str(destination))
-        password = self._password_for(archive)
+        if password is None:
+            password = self._password_for(archive)
         if members:
             task.message = f"Extraindo {len(members)} itens de {archive.name} → {destination}"
 

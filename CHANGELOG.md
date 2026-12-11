@@ -56,6 +56,12 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Linha de comando e Nautilus com vários arquivos**: `--extract-here a.zip
+  b.zip` só tratava bem o primeiro; agora extrai todos, um de cada vez, e
+  pula os que não abrem. Com o Arkivo já aberto, "Extrair aqui" pelo
+  Nautilus não fazia nada (a instância aberta recebia só o nome do arquivo,
+  sem a opção); agora funciona. Opção inválida mostra o uso e sai com erro,
+  em vez de ser ignorada. Novas opções `--help` e `--version`.
 - **Cancelar nem sempre parava a operação**: o pedido só era notado quando o
   `7z`/`unrar` imprimia uma linha, então uma extração "calada" seguia até o
   fim. Agora cancelar encerra o processo em até 2 segundos (à força, se

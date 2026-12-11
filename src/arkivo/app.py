@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import gi
 
@@ -13,6 +14,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
+from . import __version__  # noqa: E402
 from .i18n import setup_gettext  # noqa: E402
 from .splash import show_splash  # noqa: E402
 from .window import ArkivoWindow  # noqa: E402
@@ -25,20 +27,129 @@ APP_ICON = APP_ID
 SPLASH_PATH = Path(__file__).parent.parent.parent / "splash.jpeg"
 
 
+USAGE = """Uso: arkivo [OPÇÃO] [ARQUIVO...]
+
+Abre, cria e extrai arquivos compactados (RAR, ZIP, 7z, tar).
+Sem opção, cada ARQUIVO abre numa janela.
+
+Opções:
+  --extract-here         extrai cada arquivo na pasta em que ele está
+  --extract-to-folder    extrai cada arquivo numa pasta com o nome dele
+  --extract              pergunta o destino de cada arquivo
+  --create [--destination ARQUIVO] ITEM...
+                         abre "Novo arquivo" com os itens
+  -h, --help             mostra esta ajuda
+  --version              mostra a versão
+"""
+
+_MODE_FLAGS = {
+    "--create": "create",
+    "--extract-here": "extract_here",
+    "--extract-to-folder": "extract_to_folder",
+    "--extract": "extract",
+}
+_EXTRACT_ACTIONS = {
+    "extract_here": "_extract_here",
+    "extract_to_folder": "_extract_to_folder",
+    "extract": "_choose_destination",
+}
+
+
+class UsageError(Exception):
+    """Linha de comando inválida (a mensagem vai para o usuário)."""
+
+
+@dataclass(frozen=True)
+class CliOptions:
+    """O que a linha de comando pede. ``files`` já vêm com caminho absoluto."""
+
+    mode: str = "open"  # open | create | extract_here | extract_to_folder | extract
+    files: tuple[str, ...] = ()
+    destination: str | None = None
+    help: bool = False
+    version: bool = False
+
+
+def _absolute(path: str, cwd: str | None) -> str:
+    """Caminho absoluto em relação ao diretório de quem chamou.
+
+    Importa quando o Arkivo já está aberto: o comando é repassado à instância
+    em execução, que tem outro diretório atual.
+    """
+    expanded = os.path.expanduser(path)
+    return os.path.normpath(os.path.join(cwd or os.getcwd(), expanded))
+
+
+def parse_args(args: list[str], cwd: str | None = None) -> CliOptions:
+    """Interpreta ``args`` (sem o nome do programa); levanta :class:`UsageError`."""
+    mode: str | None = None
+    files: list[str] = []
+    destination: str | None = None
+    only_files = False
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if only_files or not arg.startswith("-") or arg == "-":
+            files.append(_absolute(arg, cwd))
+        elif arg == "--":
+            only_files = True
+        elif arg in ("-h", "--help"):
+            return CliOptions(help=True)
+        elif arg == "--version":
+            return CliOptions(version=True)
+        elif arg in _MODE_FLAGS:
+            if mode is not None and mode != _MODE_FLAGS[arg]:
+                raise UsageError(
+                    "use só uma das opções --create, --extract-here, "
+                    "--extract-to-folder e --extract"
+                )
+            mode = _MODE_FLAGS[arg]
+        elif arg == "--destination" or arg.startswith("--destination="):
+            if "=" in arg:
+                value = arg.split("=", 1)[1]
+            else:
+                i += 1
+                value = args[i] if i < len(args) else ""
+            if not value:
+                raise UsageError("--destination precisa de um caminho")
+            destination = _absolute(value, cwd)
+        else:
+            raise UsageError(f"opção inválida: {arg}")
+        i += 1
+
+    mode = mode or "open"
+    if destination is not None and mode != "create":
+        raise UsageError("--destination só vale com --create")
+    if mode in _EXTRACT_ACTIONS and not files:
+        raise UsageError("informe ao menos um arquivo para extrair")
+    return CliOptions(mode=mode, files=tuple(files), destination=destination)
+
+
+def _to_argv(options: CliOptions) -> list[str]:
+    """Linha de comando equivalente, com caminhos absolutos (para a instância
+    em execução, que pode ter outro diretório atual)."""
+    args = [flag for flag, mode in _MODE_FLAGS.items() if mode == options.mode]
+    if options.destination:
+        args += ["--destination", options.destination]
+    return [*args, "--", *options.files]
+
+
 class ArkivoApplication(Adw.Application):
     def __init__(self, **kwargs) -> None:
-        # Extract custom flags before calling parent
-        self._create_mode = kwargs.pop("create_mode", False)
-        self._extract_here = kwargs.pop("extract_here", False)
-        self._extract_mode = kwargs.pop("extract_mode", False)
-        self._extract_to_folder = kwargs.pop("extract_to_folder", False)
-        self._create_destination = kwargs.pop("create_destination", None)
-        self._cli_files = kwargs.pop("cli_files", [])
-
+        # HANDLES_COMMAND_LINE: se o Arkivo já estiver aberto, a linha de
+        # comando inteira (opções incluídas) chega à instância em execução.
+        # Antes só os arquivos eram repassados e "Extrair aqui" pelo Nautilus,
+        # com o Arkivo aberto, não fazia nada.
         super().__init__(
             application_id=APP_ID,
-            flags=Gio.ApplicationFlags.HANDLES_OPEN,
+            flags=Gio.ApplicationFlags.HANDLES_COMMAND_LINE | Gio.ApplicationFlags.HANDLES_OPEN,
+            **kwargs,
         )
+        self._splash_shown = False
+        # Pedidos de extração (de uma ou várias linhas de comando) atendidos
+        # um de cada vez: (janela, arquivo, ação).
+        self._extract_jobs: list[tuple[ArkivoWindow, str, str]] = []
+        self._extracting = False
         self.connect("startup", self._on_startup)
         self.connect("shutdown", self._on_shutdown)
 
@@ -68,104 +179,112 @@ class ArkivoApplication(Adw.Application):
             theme = Gtk.IconTheme.get_for_display(display)
             theme.add_search_path(str(dev_icons))
 
+    # ------------------------------------------------------- entrada
+    def do_command_line(self, command_line: Gio.ApplicationCommandLine) -> int:
+        args = command_line.get_arguments()[1:]
+        try:
+            options = parse_args(args, command_line.get_cwd())
+        except UsageError as exc:
+            command_line.printerr_literal(f"arkivo: {exc}\n")
+            return 2
+        self.dispatch(options)
+        return 0
+
     def do_activate(self) -> None:
+        self.dispatch(CliOptions())
+
+    def do_open(self, files, _n_files, _hint) -> None:
+        paths = tuple(path for f in files if (path := f.get_path()))
+        self.dispatch(CliOptions(files=paths))
+
+    # ------------------------------------------------------- ações
+    def _main_window(self) -> ArkivoWindow:
         window = self.props.active_window
-        if window is None:
-            window = ArkivoWindow(application=self)
+        if isinstance(window, ArkivoWindow):
+            return window
+        return ArkivoWindow(application=self)
 
-        # Handle CLI modes
-        if self._create_mode:
-            window._new_archive(self._create_destination, self._cli_files or None)
-        elif self._extract_here and self._cli_files:
-            for path in self._cli_files:
-                window.load_archive(Path(path), then=window._extract_here)
-        elif self._extract_to_folder and self._cli_files:
-            for path in self._cli_files:
-                window.load_archive(Path(path), then=window._extract_to_folder)
-        elif self._extract_mode and self._cli_files:
-            for path in self._cli_files:
-                window.load_archive(Path(path), then=window._choose_destination)
-        elif self._cli_files:
-            # Normal open mode
-            for path in self._cli_files:
+    def _window_for(self) -> ArkivoWindow:
+        """Janela livre (sem arquivo aberto nem abrindo) ou uma nova."""
+        window = self.props.active_window
+        if isinstance(window, ArkivoWindow) and window._archive is None and window._loading is None:
+            return window
+        return ArkivoWindow(application=self)
+
+    def dispatch(self, options: CliOptions) -> None:
+        """Executa o que a linha de comando (ou o sistema) pediu."""
+        if options.mode == "create":
+            window = self._main_window()
+            window._new_archive(options.destination, list(options.files) or None)
+            self._present(window, splash=False)
+        elif options.mode in _EXTRACT_ACTIONS:
+            window = self._main_window()
+            action = _EXTRACT_ACTIONS[options.mode]
+            self._extract_jobs += [(window, path, action) for path in options.files]
+            self._present(window, splash=False)
+            if not self._extracting:
+                self._extract_next()
+        elif options.files:
+            # Como no WinRAR, cada arquivo abre na sua janela.
+            for path in options.files:
+                window = self._window_for()
                 window.load_archive(Path(path))
-                break  # Only open first file
+                self._present(window, splash=True)
         else:
-            # Normal activate (no CLI args)
-            pass
+            self._present(self._main_window(), splash=True)
 
-        # Mostra splash apenas na primeira ativação (sem arquivo)
-        if not getattr(self, "_splash_shown", False):
-            self._splash_shown = True
-            if SPLASH_PATH.exists() and not (
-                self._create_mode
-                or self._extract_here
-                or self._extract_mode
-                or self._extract_to_folder
-            ):
-                show_splash(self, str(SPLASH_PATH), duration_ms=1800)
-                # Apresenta a janela após o splash
-                GLib.timeout_add(1900, lambda: (window.present(), False))
-            else:
-                window.present()
+    def _extract_next(self) -> None:
+        """Abre e extrai o próximo pedido; cada arquivo uma única vez.
+
+        O próximo só é aberto quando o pedido do anterior terminou (extração
+        na fila, senha ou destino cancelados) ou ele não abriu: assim duas
+        aberturas não se atropelam e os diálogos aparecem um de cada vez.
+        A extração em si corre na fila de tarefas, em paralelo com isso.
+        """
+        if not self._extract_jobs:
+            self._extracting = False
+            return
+        self._extracting = True
+        window, path, action = self._extract_jobs.pop(0)
+
+        def extract() -> None:
+            getattr(window, action)(on_done=self._extract_next)
+
+        window.load_archive(Path(path), then=extract, on_fail=self._extract_next)
+
+    def _present(self, window: ArkivoWindow, *, splash: bool) -> None:
+        if self._splash_shown:
+            window.present()
+            return
+        self._splash_shown = True
+        if splash and SPLASH_PATH.exists():
+            show_splash(self, str(SPLASH_PATH), duration_ms=1800)
+            GLib.timeout_add(1900, lambda: (window.present(), False)[1])
         else:
             window.present()
-
-    def do_open(self, files, n_files, _hint) -> None:
-        self.do_activate()
-        window = self.props.active_window
-        if window is None or not files:
-            return
-        path = files[0].get_path()
-        if path:
-            window.load_archive(Path(path))
-
-
-def _parse_args(argv: list[str]) -> tuple[dict[str, Any], list[str]]:
-    """Parse command line arguments for Nautilus extension."""
-    kwargs: dict[str, Any] = {
-        "create_mode": False,
-        "extract_here": False,
-        "extract_mode": False,
-        "extract_to_folder": False,
-        "create_destination": None,
-        "cli_files": [],
-    }
-    remaining: list[str] = []
-    i = 1  # skip program name
-    while i < len(argv):
-        arg = argv[i]
-        if arg == "--create":
-            kwargs["create_mode"] = True
-        elif arg == "--extract-here":
-            kwargs["extract_here"] = True
-        elif arg == "--extract":
-            kwargs["extract_mode"] = True
-        elif arg == "--extract-to-folder":
-            kwargs["extract_to_folder"] = True
-        elif arg == "--destination":
-            i += 1
-            if i < len(argv):
-                kwargs["create_destination"] = argv[i]
-        elif arg.startswith("-"):
-            # Unknown option, pass through
-            remaining.append(arg)
-        else:
-            # File argument
-            kwargs["cli_files"].append(arg)
-        i += 1
-    return kwargs, remaining
 
 
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv
+    # Opções são conferidas aqui, antes do GTK: opção inválida não abre janela.
+    try:
+        options = parse_args(argv[1:])
+    except UsageError as exc:
+        sys.stderr.write(f"arkivo: {exc}\n\n{USAGE}")
+        return 2
+    if options.help:
+        sys.stdout.write(USAGE)
+        return 0
+    if options.version:
+        sys.stdout.write(f"Arkivo {__version__}\n")
+        return 0
+
     # GNOME/Ubuntu associam a janela ao .desktop pelo application-id e WM_CLASS.
     # Sem isso o dock mostra o ícone genérico do Python/terminal.
     GLib.set_prgname(APP_ID)
     GLib.set_application_name("Arkivo")
     Gtk.Window.set_default_icon_name(APP_ICON)
 
-    kwargs, remaining = _parse_args(argv)
-    app = ArkivoApplication(**kwargs)
-    return app.run(remaining)
+    app = ArkivoApplication()
+    return app.run([argv[0], *_to_argv(options)])

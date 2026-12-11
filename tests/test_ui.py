@@ -648,13 +648,75 @@ class WindowSmokeTest(unittest.TestCase):
         asked: list[tuple[str, bool]] = []
         queue = list(answers)
 
-        def fake(name, on_password, *, wrong=False) -> None:
+        def fake(name, on_password, *, wrong=False, on_cancel=None) -> None:
             asked.append((name, wrong))
             answer = queue.pop(0) if queue else None
             if answer is not None:
                 on_password(answer)
+            elif on_cancel is not None:
+                on_cancel()
 
         return asked, mock.patch.object(self.window, "_ask_password", side_effect=fake)
+
+    def _extract_each(self, paths: list[Path], mode: str = "extract_here") -> None:
+        """Roda o fluxo da CLI (F11-9) nesta janela."""
+        from types import MethodType, SimpleNamespace
+
+        from arkivo.app import ArkivoApplication, CliOptions
+
+        fake = SimpleNamespace(_extract_jobs=[], _extracting=False)
+        fake._main_window = lambda: self.window
+        fake._present = lambda *_a, **_k: None
+        fake._extract_next = MethodType(ArkivoApplication._extract_next, fake)
+        ArkivoApplication.dispatch(fake, CliOptions(mode=mode, files=tuple(map(str, paths))))
+
+    def test_cli_extracts_every_archive_once(self) -> None:
+        """F11-9: --extract-here a.zip ruim.zip b.zip (+ protegido cancelado)."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        a, b = self.tmp / "a.zip", self.tmp / "b.zip"
+        _make_zip(a, [("a.txt", "a")])
+        _make_zip(b, [("b.txt", "b")])
+        protected = self._protected(names=False)
+        missing = self.tmp / "ruim.zip"
+        calls: list[str] = []
+        real = backend.extract
+
+        def counting(archive, *args, **kwargs):
+            calls.append(Path(archive).name)
+            return real(archive, *args, **kwargs)
+
+        asked, patch = self._answers(None)  # cancela a senha do protegido
+        with (
+            patch,
+            mock.patch.object(backend, "extract", side_effect=counting),
+            mock.patch.object(self.window, "_show_error") as show,
+        ):
+            self._extract_each([a, missing, protected, b], "extract_to_folder")
+            self.assertTrue(_pump_until(lambda: len(calls) == 2, timeout=20))
+            self._wait_queue()
+        self.assertEqual(calls, ["a.zip", "b.zip"])
+        self.assertEqual(len(asked), 1)
+        show.assert_called_once()  # ruim.zip não existe
+        self.assertEqual((self.tmp / "a" / "a.txt").read_text(), "a")
+        self.assertEqual((self.tmp / "b" / "b.txt").read_text(), "b")
+
+    def test_cli_extract_keeps_each_password(self) -> None:
+        """A senha conferida vai com a tarefa, mesmo depois de abrir o próximo."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        protected = self._protected(names=False)
+        other = self.tmp / "outro.zip"
+        _make_zip(other, [("o.txt", "o")])
+        _asked, patch = self._answers("abc")
+        with patch:
+            self._extract_each([protected, other], "extract_to_folder")
+            self.assertTrue(_pump_until(lambda: self.window._archive == other, timeout=20))
+            self._wait_queue()
+        errors = [t for t in self.window._task_queue.get_tasks() if t.status != "done"]
+        self.assertEqual(errors, [])
+        extracted = self.tmp / backend.default_extract_dir(protected).name
+        self.assertTrue(any(extracted.rglob("*")), list(self.tmp.rglob("*")))
 
     def test_encrypted_names_ask_password_to_open(self) -> None:
         if not backend.detect_tools().sevenzip:

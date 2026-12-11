@@ -152,6 +152,24 @@ nautilus -q
 O menu de contexto é construído pelo processo do próprio Nautilus — reiniciar
 apenas o Shell GNOME (Alt+F2, `r`) não recarrega a extensão.
 
+## Linha de comando
+
+```bash
+arkivo                                  # janela vazia
+arkivo a.rar b.zip                      # cada arquivo na sua janela
+arkivo --extract-here a.zip b.7z        # extrai cada um na própria pasta
+arkivo --extract-to-folder a.zip b.7z   # extrai cada um em "nome/"
+arkivo --extract a.zip                  # pergunta o destino
+arkivo --create --destination x.rar item1 pasta2
+arkivo --help
+```
+
+Com vários arquivos, eles são abertos e extraídos **um de cada vez, na
+ordem**; um arquivo que não abre (ou cuja senha você cancela) é pulado e os
+outros seguem. Se o Arkivo já estiver aberto, o comando vai para a janela
+existente. Opção desconhecida mostra o uso e sai com código 2. Use `--`
+antes de nomes que comecem com hífen.
+
 ## Suporte
 
 Problemas e sugestões: https://github.com/viniciuswerneck/arkivo/issues

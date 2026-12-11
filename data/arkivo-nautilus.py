@@ -145,7 +145,18 @@ if Nautilus is not None and GObject is not None:
             dest = dest_dir / default_name
 
             # Show create archive dialog
-            cmd = self._get_arkivo_cmd() + ["--create", "--destination", str(dest)] + paths
+            self._launch(["--create", "--destination", str(dest)], paths)
+
+        def _launch(self, options: list[str], paths: list[str]) -> None:
+            """Uma única chamada com todos os arquivos (F11-9).
+
+            Antes era um processo por arquivo, todos ao mesmo tempo; o Arkivo
+            agora processa a lista em ordem, um arquivo de cada vez. O ``--``
+            protege nomes que começam com hífen.
+            """
+            cmd = self._get_arkivo_cmd() + options
+            if paths:
+                cmd += ["--", *map(str, paths)]
             subprocess.Popen(cmd, start_new_session=True)
 
         def _on_extract_here(self, _menu: Any, files: list) -> None:
@@ -154,17 +165,13 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                p = Path(path)
-                # Extract to same directory
-                cmd = self._get_arkivo_cmd() + ["--extract-here", str(p)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch(["--extract-here"], paths)
 
         def _on_extract_to_folder(self, _menu: Any, files: list) -> None:
             """Handle 'Extrair para “nome/”' action."""
-            for path in self._get_selected_paths(files):
-                cmd = self._get_arkivo_cmd() + ["--extract-to-folder", str(path)]
-                subprocess.Popen(cmd, start_new_session=True)
+            paths = self._get_selected_paths(files)
+            if paths:
+                self._launch(["--extract-to-folder"], paths)
 
         def _on_extract_to(self, _menu: Any, files: list) -> None:
             """Handle 'Extrair para… com Arkivo' action."""
@@ -172,9 +179,7 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                cmd = self._get_arkivo_cmd() + ["--extract", str(path)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch(["--extract"], paths)
 
         def _on_open_with_arkivo(self, _menu: Any, files: list) -> None:
             """Handle 'Abrir com Arkivo' action."""
@@ -182,9 +187,7 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                cmd = self._get_arkivo_cmd() + [str(path)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch([], paths)
 
         def get_file_items(self, *args: Any) -> list[Any]:
             """Create menu items for selected files.

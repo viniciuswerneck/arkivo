@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **12** |
+| 11 | Robustez do núcleo (P0) | 14 | **13** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **84 (80%)** |
+| **Total** | | **105** | **85 (81%)** |
 
 ---
 
@@ -296,9 +296,21 @@ Regras:
     SIGKILL; a função só retorna depois que o processo saiu. Novo
     `backend.CancelledError`. Testes com processo calado, com processo que
     ignora SIGTERM e cria filho, e na fila da janela (cancelada → próxima).
-- [ ] **F11-9** CLI: todos os arquivos e opções inválidas
+- [x] **F11-9** CLI: todos os arquivos e opções inválidas
   - Aceite: `arkivo --extract-here a.zip b.zip` extrai os dois uma vez cada;
     opção inválida imprime o uso e sai com código ≠ 0
+  - ✅ `parse_args` valida tudo antes do GTK (opção inválida, duas ações,
+    `--destination` sem valor ou sem `--create`, extrair sem arquivo → uso
+    + código 2); `--help`, `--version` e `--`. Com o Arkivo já aberto, a
+    linha de comando inteira chega à instância (`HANDLES_COMMAND_LINE`),
+    com caminhos relativos ao diretório de quem chamou; antes só os arquivos
+    passavam e "Extrair aqui" pelo Nautilus, com o app aberto, não extraía.
+    Extrações vão para uma fila na aplicação: um arquivo por vez, o próximo
+    só depois que o pedido do anterior terminou (`on_done`) ou ele não abriu
+    (`on_fail` novo em `load_archive`); a senha conferida vai com a tarefa.
+    Sem opção, cada arquivo abre na sua janela. A extensão do Nautilus manda
+    todos os arquivos numa chamada só (antes, um processo por arquivo, ao
+    mesmo tempo).
 - [x] **F11-10** Fila de tarefas consistente ao cancelar
   - Aceite: cancelar a tarefa em execução não inicia a próxima antes de o
     worker terminar; a tarefa continua `cancelled` (não vira `error`); nunca
@@ -547,3 +559,4 @@ Regras:
 | 2026-12-11 | — | **F11-7**: a senha passa pela entrada padrão do `rar`/`unrar`/`7z`, nunca pela linha de comando (não aparece no `ps`), e os binários rodam sem terminal. 206 testes. |
 | 2026-12-11 | — | **F11-5**: abrir e recarregar listam numa thread; a janela não trava com arquivos grandes, aberturas superadas são descartadas e uma abertura que falha não estraga o arquivo anterior. 210 testes. |
 | 2026-12-11 | — | **F11-8**: cancelar encerra o processo em até 2 s (SIGTERM, carência, SIGKILL no grupo), mesmo calado ou ignorando o sinal; a fila marca "cancelada" e segue. 214 testes. |
+| 2026-12-11 | — | **F11-9**: CLI valida opções (uso + código 2), processa todos os arquivos um por vez e funciona com o Arkivo já aberto; Nautilus manda a seleção numa chamada só. 224 testes. |

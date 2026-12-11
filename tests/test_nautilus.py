@@ -170,12 +170,10 @@ class NautilusExtensionTest(unittest.TestCase):
         ):
             callback, args = item.callbacks["activate"]
             callback(item, *args)
-        self.assertEqual(
-            popen.call_args_list,
-            [
-                mock.call(["arkivo", "--extract-to-folder", "/tmp/a.zip"], start_new_session=True),
-                mock.call(["arkivo", "--extract-to-folder", "/tmp/b.7z"], start_new_session=True),
-            ],
+        # Uma chamada só, com os dois arquivos (F11-9).
+        popen.assert_called_once_with(
+            ["arkivo", "--extract-to-folder", "--", "/tmp/a.zip", "/tmp/b.7z"],
+            start_new_session=True,
         )
 
     def test_non_archive_selection_only_compresses(self) -> None:
@@ -230,6 +228,7 @@ class NautilusExtensionTest(unittest.TestCase):
                 "--create",
                 "--destination",
                 str(self.tmpdir / "relatorio.rar"),
+                "--",
                 str(source),
             ],
             start_new_session=True,
@@ -251,8 +250,12 @@ class NautilusExtensionTest(unittest.TestCase):
         self.assertEqual(
             popen.call_args_list,
             [
-                mock.call(["arkivo", "--extract-here", "/tmp/amostra.zip"], start_new_session=True),
-                mock.call(["arkivo", "--extract", "/tmp/amostra.zip"], start_new_session=True),
+                mock.call(
+                    ["arkivo", "--extract-here", "--", "/tmp/amostra.zip"], start_new_session=True
+                ),
+                mock.call(
+                    ["arkivo", "--extract", "--", "/tmp/amostra.zip"], start_new_session=True
+                ),
             ],
         )
 
