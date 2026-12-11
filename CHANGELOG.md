@@ -56,6 +56,9 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Abrir ou recarregar um arquivo grande travava a janela** até a listagem
+  terminar. Agora a lista é lida em segundo plano ("Abrindo nome…") e, se a
+  abertura falhar, o arquivo que estava aberto continua funcionando.
 - **A senha aparecia na linha de comando** do `rar`/`unrar`/`7z` (`-psenha`),
   legível por qualquer usuário do computador com `ps` enquanto a operação
   rodava. Agora ela vai pela entrada padrão, e os binários rodam sem terminal

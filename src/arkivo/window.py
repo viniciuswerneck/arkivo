@@ -221,6 +221,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # Senhas digitadas nesta sessão, por arquivo (o externo e um aninhado
         # podem ter senhas diferentes). Nunca vão para disco.
         self._passwords: dict[Path, str] = {}
+        # Abertura em andamento (F11-5): a listagem roda numa thread; um
+        # resultado cujo marcador não é mais este foi superado e é descartado.
+        self._loading: object | None = None
         self._archive_root: list[backend.Entry] = []  # all entries from archive
         self._current_archive_path: str = ""  # current folder within archive
         self._busy = False
@@ -1197,28 +1200,61 @@ class ArkivoWindow(Adw.ApplicationWindow):
             # ter edições a gravar no externo).
             self._leave_nested(lambda: self.load_archive(path, password, then))
             return
-        if previous is not None and not same:
+        if previous is not None and not same and self._views.modified(previous):
             # Trocar de arquivo: antes, resolver edições pendentes do anterior.
-            if self._views.modified(previous):
-                self._check_views(lambda: self.load_archive(path, password, then), closing=True)
-                return
-            self._views.forget(previous)
-            self._forget_password(previous)
+            self._check_views(lambda: self.load_archive(path, password, then), closing=True)
+            return
         if password is None:
             password = self._password_for(path)
-        try:
-            entries = backend.list_entries(path, password)
-        except backend.PasswordError:
+
+        # A listagem pode demorar (arquivo grande, disco lento, rede): roda
+        # numa thread e a janela continua respondendo.
+        token = object()
+        self._loading = token
+        self._status_message.set_text(_("Abrindo {name}…").format(name=Path(path).name))
+
+        def worker() -> None:
+            try:
+                entries = backend.list_entries(path, password)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._on_archive_listed, token, path, password, then, None, exc)
+            else:
+                GLib.idle_add(self._on_archive_listed, token, path, password, then, entries, None)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_archive_listed(
+        self,
+        token: object,
+        path: Path,
+        password: str | None,
+        then: Callable[[], None] | None,
+        entries: list[backend.Entry] | None,
+        error: backend.ArchiveError | None,
+    ) -> bool:
+        if token is not self._loading:
+            return False  # outra abertura (ou o fechamento) veio depois
+        self._loading = None
+        self._status_message.set_text("")
+        if isinstance(error, backend.PasswordError):
             # Nomes criptografados: sem a senha nem a lista aparece.
             self._ask_password(
                 Path(path).name,
                 lambda pw: self.load_archive(path, pw, then),
                 wrong=password is not None,
             )
-            return
-        except backend.ArchiveError as exc:
-            self._show_error(str(exc))
-            return
+            return False
+        if error is not None or entries is None:
+            self._show_error(str(error))
+            return False
+
+        previous = self._archive
+        same = previous is not None and Path(path).resolve() == previous.resolve()
+        if previous is not None and not same:
+            # Só agora, com o novo aberto, o anterior é esquecido: se a
+            # abertura falhasse, ele continuaria na tela, usável.
+            self._views.forget(previous)
+            self._forget_password(previous)
         if password:
             self._passwords[Path(path).resolve()] = password
 
@@ -1228,6 +1264,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._toast(_("{name} aberto").format(name=path.name))
         if then is not None:
             then()
+        return False
 
     # ------------------------------------------------------------- senhas
     def _password_for(self, archive: Path | None) -> str | None:
@@ -1706,11 +1743,14 @@ class ArkivoWindow(Adw.ApplicationWindow):
         if self._archive is None:
             return
         folder = self._current_archive_path
-        self.load_archive(self._archive)
-        if folder and any(e.name.startswith(folder) for e in self._entries):
-            self._current_archive_path = folder
-            self._apply_archive_filter()
-            self._update_address_bar()
+
+        def restore_folder() -> None:
+            if folder and any(e.name.startswith(folder) for e in self._entries):
+                self._current_archive_path = folder
+                self._apply_archive_filter()
+                self._update_address_bar()
+
+        self.load_archive(self._archive, then=restore_folder)
 
     def _close_archive(self) -> None:
         if self._nested:
@@ -1719,6 +1759,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._check_views(self._close_archive_now, closing=True)
 
     def _close_archive_now(self) -> None:
+        self._loading = None  # uma abertura em andamento não reabre nada
         if self._archive is not None:
             self._views.forget(self._archive)
             self._forget_password(self._archive)

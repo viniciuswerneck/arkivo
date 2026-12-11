@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **10** |
+| 11 | Robustez do núcleo (P0) | 14 | **11** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **82 (78%)** |
+| **Total** | | **105** | **83 (79%)** |
 
 ---
 
@@ -249,10 +249,18 @@ Regras:
 - [ ] **F11-4** A extensão não pode mais falhar em silêncio
   - Aceite: aviso via `logging` no caminho de fallback, honrando
     `NAUTILUS_PYTHON_DEBUG`; o módulo ainda importa
-- [ ] **F11-5** Abrir e recarregar arquivo sem travar a UI
+- [x] **F11-5** Abrir e recarregar arquivo sem travar a UI
   - Aceite: `list_entries`/`extract` nunca rodam na thread do GTK; com backend
     lento simulado, `load_archive` retorna imediatamente e a lista é preenchida
     quando a thread termina
+  - ✅ `load_archive` lista numa thread e mostra "Abrindo nome…"; recarregar
+    (F5, depois de adicionar ou gravar) usa o mesmo caminho e restaura a
+    pasta atual ao terminar. Uma abertura superada por outra, ou pelo
+    fechamento do arquivo, é descartada. Se abrir falhar, o arquivo anterior
+    continua usável (antes, as cópias de "Ver" e a senha dele já tinham sido
+    apagadas). "Ver", aninhados, conferir senha e arrastar já rodavam em
+    thread; extrair, testar e criar vão pela fila. Em vez do `async_ops.py`
+    sugerido no plano, o padrão ficou no próprio método (marcador + `idle_add`).
 - [x] **F11-6** Abrir arquivo protegido (pedido de senha)
   - Aceite: arquivo cifrado pede a senha, lista com a senha correta, falha de
     forma clara com a errada; a senha fica só na sessão
@@ -529,3 +537,4 @@ Regras:
 | 2026-12-11 | — | **F16-7**: opções de criação do WinRAR (volumes, sólido, recuperação, nomes criptografados, testar e excluir após compactar). RAR dividido passa a listar todos os volumes. 191 testes. |
 | 2026-12-11 | — | **F11-6**: arquivos protegidos por senha abrem: a senha é pedida ao abrir (nomes cifrados) ou ao extrair/ver/testar/arrastar (conteúdo cifrado), conferida na hora e guardada só na sessão. 202 testes. |
 | 2026-12-11 | — | **F11-7**: a senha passa pela entrada padrão do `rar`/`unrar`/`7z`, nunca pela linha de comando (não aparece no `ps`), e os binários rodam sem terminal. 206 testes. |
+| 2026-12-11 | — | **F11-5**: abrir e recarregar listam numa thread; a janela não trava com arquivos grandes, aberturas superadas são descartadas e uma abertura que falha não estraga o arquivo anterior. 210 testes. |

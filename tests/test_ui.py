@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
 import time
 import unittest
 import zipfile
@@ -104,7 +105,7 @@ class WindowSmokeTest(unittest.TestCase):
                 ("outra/c.txt", "c"),
             ],
         )
-        self.window.load_archive(archive)
+        self._open(archive)
         return archive
 
     def test_window_starts_empty(self) -> None:
@@ -215,6 +216,24 @@ class WindowSmokeTest(unittest.TestCase):
             timeout=30.0,
         )
         self.assertTrue(done, "fila de tarefas não terminou")
+        self._settle()
+
+    def _settle(self) -> None:
+        """Deixa rodar callbacks pendentes e espera aberturas em andamento (F11-5)."""
+        context = GLib.MainContext.default()
+        for _ in range(200):
+            if not context.pending():
+                break
+            context.iteration(False)
+        self.assertTrue(_pump_until(lambda: self.window._loading is None), "abertura não terminou")
+        for _ in range(200):
+            if not context.pending():
+                break
+            context.iteration(False)
+
+    def _open(self, path: Path, **kwargs) -> None:
+        self.window.load_archive(path, **kwargs)
+        self._settle()
 
     def test_add_into_current_folder_of_open_archive(self) -> None:
         """F16-1: Adicionar grava na pasta em que o usuário está e recarrega."""
@@ -270,7 +289,7 @@ class WindowSmokeTest(unittest.TestCase):
         src = self.tmp / "t.txt"
         src.write_text("t", encoding="utf-8")
         backend.create_archive(tar, [src], fmt="tar.gz")
-        self.window.load_archive(tar)
+        self._open(tar)
         self.assertFalse(self._enabled("add")["add"])
 
     def _answer_overwrite(self, choice: str):
@@ -644,7 +663,7 @@ class WindowSmokeTest(unittest.TestCase):
         opened = []
         asked, patch = self._answers("errada", "abc")
         with patch:
-            self.window.load_archive(archive, then=lambda: opened.append(True))
+            self._open(archive, then=lambda: opened.append(True))
         self.assertEqual(asked, [("nomes.7z", False), ("nomes.7z", True)])
         self.assertEqual(self.window._archive, archive)
         self.assertEqual(opened, [True])
@@ -664,7 +683,7 @@ class WindowSmokeTest(unittest.TestCase):
         archive = self._protected(names=True)
         asked, patch = self._answers(None)
         with patch:
-            self.window.load_archive(archive, then=self.fail)
+            self._open(archive, then=self.fail)
         self.assertEqual(len(asked), 1)
         self.assertIsNone(self.window._archive)
 
@@ -674,7 +693,7 @@ class WindowSmokeTest(unittest.TestCase):
         archive = self._protected(names=False)
         asked, patch = self._answers()
         with patch:
-            self.window.load_archive(archive)
+            self._open(archive)
         self.assertEqual(asked, [], "o conteúdo cifrado não impede a listagem")
 
         asked, patch = self._answers("errada", "abc")
@@ -695,7 +714,7 @@ class WindowSmokeTest(unittest.TestCase):
     def test_drag_of_encrypted_item_asks_first(self) -> None:
         if not backend.detect_tools().sevenzip:
             self.skipTest("binário '7z' ausente")
-        self.window.load_archive(self._protected(names=False))
+        self._open(self._protected(names=False))
         self._select_names("a.txt")
         _asked, patch = self._answers("abc")
         with patch:
@@ -706,6 +725,85 @@ class WindowSmokeTest(unittest.TestCase):
         paths = self._drop_data(provider)
         self.assertEqual(paths[0].read_text(encoding="utf-8"), "segredo")
 
+    def _slow_listing(self):
+        """``list_entries`` que só responde quando o teste liberar."""
+        release = threading.Event()
+        real = backend.list_entries
+
+        def slow(path, password=None):
+            release.wait(10)
+            return real(path, password)
+
+        return release, mock.patch.object(backend, "list_entries", side_effect=slow)
+
+    def test_open_does_not_block_the_ui(self) -> None:
+        archive = self.tmp / "lento.zip"
+        _make_zip(archive, [("a.txt", "a")])
+        release, patch = self._slow_listing()
+        ticks: list[int] = []
+        with patch:
+            start = time.monotonic()
+            self.window.load_archive(archive)
+            self.assertLess(time.monotonic() - start, 1.0, "load_archive esperou a listagem")
+            self.assertIsNone(self.window._archive)
+            self.assertIn("lento.zip", self.window._status_message.get_text())
+            # A janela continua processando eventos enquanto a thread lista.
+            GLib.timeout_add(10, lambda: ticks.append(1) or len(ticks) < 5)
+            self.assertTrue(_pump_until(lambda: len(ticks) >= 5, timeout=5))
+            self.assertIsNone(self.window._archive)
+            release.set()
+            self._settle()
+        self.assertEqual(self.window._archive, archive)
+        self.assertEqual(self.window._store.get_n_items(), 1)
+        self.assertNotIn("Abrindo", self.window._status_message.get_text())
+
+    def test_superseded_open_is_discarded(self) -> None:
+        slow_zip = self.tmp / "lento.zip"
+        fast_zip = self.tmp / "rapido.zip"
+        _make_zip(slow_zip, [("a.txt", "a")])
+        _make_zip(fast_zip, [("b.txt", "b"), ("c.txt", "c")])
+        release = threading.Event()
+        real = backend.list_entries
+
+        def listing(path, password=None):
+            if Path(path) == slow_zip:
+                release.wait(10)
+            return real(path, password)
+
+        with mock.patch.object(backend, "list_entries", side_effect=listing):
+            self.window.load_archive(slow_zip)
+            self._open(fast_zip)
+            self.assertEqual(self.window._archive, fast_zip)
+            release.set()
+            time.sleep(0.2)
+            self._settle()
+        self.assertEqual(self.window._archive, fast_zip, "a abertura antiga sobrescreveu a nova")
+        self.assertEqual(self.window._store.get_n_items(), 2)
+
+    def test_close_while_opening_opens_nothing(self) -> None:
+        archive = self.tmp / "lento.zip"
+        _make_zip(archive, [("a.txt", "a")])
+        release, patch = self._slow_listing()
+        with patch:
+            self.window.load_archive(archive)
+            self.window._close_archive_now()
+            release.set()
+            time.sleep(0.2)
+            self._settle()
+        self.assertIsNone(self.window._archive)
+
+    def test_failed_open_keeps_previous_archive(self) -> None:
+        previous = self._load_samples()
+        self._settle()
+        self.window._passwords[previous.resolve()] = "segredo"
+        broken = self.tmp / "quebrado.zip"
+        broken.write_bytes(b"isto nao e um zip")
+        with mock.patch.object(self.window, "_show_error") as show:
+            self._open(broken)
+        show.assert_called_once()
+        self.assertEqual(self.window._archive, previous)
+        self.assertEqual(self.window._password_for(previous), "segredo")
+
     def _nested_sample(self) -> Path:
         inner = self.tmp / "inner.zip"
         _make_zip(inner, [("dentro.txt", "dentro"), ("d/funda.txt", "funda")])
@@ -714,7 +812,7 @@ class WindowSmokeTest(unittest.TestCase):
             zf.writestr("raiz.txt", "raiz")
             zf.write(inner, "sub/inner.zip")
         inner.unlink()
-        self.window.load_archive(outer)
+        self._open(outer)
         return outer
 
     def _open_inner(self) -> None:
@@ -805,7 +903,7 @@ class WindowSmokeTest(unittest.TestCase):
         self._open_inner()
         other = self.tmp / "outro.zip"
         _make_zip(other, [("o.txt", "o")])
-        self.window.load_archive(other)
+        self._open(other)
         self.assertEqual(self.window._archive, other)
         self.assertFalse(self.window._nested)
         self.assertEqual(self.window._address.get_text(), str(other))

@@ -77,6 +77,13 @@ confiável (`.rar` renomeado, `.sfx`). Ver ADR-003/004.
 - Operação longa → `threading.Thread(daemon=True)`.
 - Callback `on_progress(fração|None, mensagem)` chamado na thread de trabalho.
 - UI atualizada **apenas** via `GLib.idle_add`.
+- `list_entries` e `extract` nunca rodam na thread do GTK (F11-5). Abrir e
+  recarregar listam numa thread; cada abertura leva um marcador
+  (`window._loading`) e um resultado cujo marcador foi superado (outra
+  abertura, ou o arquivo foi fechado) é descartado. O arquivo anterior só é
+  esquecido quando o novo abre com sucesso.
+- Os binários rodam em sessão nova, sem terminal; a senha vai pela entrada
+  padrão, nunca no `argv` (F11-7).
 - Cancelamento por `threading.Event`: o loop de leitura verifica a cada linha e
   chama `proc.terminate()`.
 - Percentual vem de `(\d{1,3})%` na saída; sem percentual, a barra pulsa.
