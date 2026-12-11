@@ -228,6 +228,241 @@ class FolderMemberSlashTest(unittest.TestCase):
             self._command(backend.remove_from_archive, self.archive, ["/"])
 
 
+class CreateOptionsCommandTest(unittest.TestCase):
+    """F16-7: switches gerados para cada opção (sem precisar dos binários)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        (self.src / "a.txt").write_text("a", encoding="utf-8")
+        (self.src / "pasta").mkdir()
+        (self.src / "pasta" / "b.txt").write_text("b", encoding="utf-8")
+
+    def _calls(self, fmt: str, sources=None, **kwargs) -> list[unittest.mock._Call]:
+        tools = backend.Toolset(unrar="unrar", rar="rar", sevenzip="7z")
+        with (
+            unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+            unittest.mock.patch.object(backend, "_run") as run,
+            unittest.mock.patch.object(backend, "test_archive") as test,
+        ):
+            backend.create_archive(
+                self.tmp / f"out.{fmt}",
+                sources or [self.src / "a.txt", self.src / "pasta"],
+                fmt=fmt,
+                **kwargs,
+            )
+        self.tested = test.call_args
+        return run.call_args_list
+
+    def test_rar_options(self) -> None:
+        calls = self._calls(
+            "rar", password="pw", solid=True, recovery_percent=3, encrypt_names=True
+        )
+        self.assertEqual(len(calls), 2)  # sem volumes: uma chamada por origem
+        cmd = calls[0].args[0]
+        for switch in ("-s", "-rr3%", "-hppw", "-@"):
+            self.assertIn(switch, cmd)
+        self.assertNotIn("-ppw", cmd)
+        self.assertLess(cmd.index("-s"), cmd.index("--"))
+
+    def test_rar_volumes_use_one_call_without_recursion(self) -> None:
+        calls = self._calls("rar", volume_size=5_000_000)
+        self.assertEqual(len(calls), 1)
+        cmd = calls[0].args[0]
+        self.assertIn("-v5000000b", cmd)
+        self.assertNotIn("-r", cmd)
+        self.assertEqual(cmd[cmd.index("--") + 2 :], ["a.txt", "pasta"])
+        self.assertEqual(calls[0].kwargs["cwd"], str(self.src.resolve()))
+
+    def test_sevenzip_options(self) -> None:
+        cmd = self._calls("7z", password="pw", encrypt_names=True, volume_size=1000)[0].args[0]
+        for switch in ("-ppw", "-mhe=on", "-v1000b"):
+            self.assertIn(switch, cmd)
+
+    def test_test_after_checks_archive_with_password(self) -> None:
+        self._calls("zip", password="pw", test_after=True)
+        self.assertEqual(self.tested.kwargs["password"], "pw")
+
+    def test_volumes_from_different_folders_are_staged(self) -> None:
+        other = self.tmp / "outra"
+        other.mkdir()
+        (other / "c.txt").write_text("c", encoding="utf-8")
+        calls = self._calls("7z", sources=[self.src / "a.txt", other / "c.txt"], volume_size=10)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("arkivo-stage-", calls[0].kwargs["cwd"])
+
+    def test_same_name_from_different_folders_is_refused_for_volumes(self) -> None:
+        other = self.tmp / "outra"
+        other.mkdir()
+        (other / "a.txt").write_text("x", encoding="utf-8")
+        with self.assertRaises(backend.ArchiveError):
+            self._calls("7z", sources=[self.src / "a.txt", other / "a.txt"], volume_size=10)
+
+    def test_unsupported_combinations_are_refused(self) -> None:
+        cases = [
+            ("zip", {"solid": True}),
+            ("7z", {"recovery_percent": 3}),
+            ("rar", {"recovery_percent": 101}),
+            ("rar", {"encrypt_names": True}),
+            ("zip", {"encrypt_names": True, "password": "x"}),
+            ("tar.gz", {"volume_size": 100}),
+            ("rar", {"volume_size": 0}),
+        ]
+        for fmt, kwargs in cases:
+            with self.subTest(fmt=fmt, **kwargs), self.assertRaises(backend.ArchiveError):
+                self._calls(fmt, **kwargs)
+
+    def test_delete_refuses_archive_inside_source(self) -> None:
+        with (
+            unittest.mock.patch.object(backend, "_run") as run,
+            self.assertRaises(backend.ArchiveError),
+        ):
+            backend.create_archive(
+                self.src / "pasta" / "x.zip",
+                [self.src / "pasta"],
+                fmt="zip",
+                delete_sources=True,
+            )
+        run.assert_not_called()
+        self.assertTrue((self.src / "pasta" / "b.txt").exists())
+
+    def test_delete_only_after_successful_test(self) -> None:
+        with unittest.mock.patch.object(
+            backend, "test_archive", side_effect=backend.ArchiveError("corrompido")
+        ):
+            tools = backend.Toolset(unrar=None, rar=None, sevenzip="7z")
+            with (
+                unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+                unittest.mock.patch.object(backend, "_run"),
+                self.assertRaises(backend.ArchiveError),
+            ):
+                backend.create_archive(
+                    self.tmp / "o.zip", [self.src / "a.txt"], fmt="zip", delete_sources=True
+                )
+        self.assertTrue((self.src / "a.txt").exists())
+
+
+class CreateOptionsRoundTripTest(unittest.TestCase):
+    """F16-7 com os binários de verdade."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.src = self.tmp / "src"
+        self.src.mkdir()
+        (self.src / "big.bin").write_bytes(os.urandom(300_000))
+        (self.src / "pasta").mkdir()
+        (self.src / "pasta" / "nota.txt").write_text("nota", encoding="utf-8")
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_rar_volumes_recovery_and_test(self) -> None:
+        target = self.tmp / "out.rar"
+        backend.create_archive(
+            target,
+            [self.src / "big.bin", self.src / "pasta"],
+            level=0,
+            volume_size=100_000,
+            recovery_percent=3,
+            solid=True,
+            test_after=True,
+        )
+        parts = sorted(self.tmp.glob("out.part*.rar"))
+        self.assertGreater(len(parts), 1)
+        names = {e.name for e in backend.list_entries(parts[0])}
+        self.assertTrue({"big.bin", "pasta/nota.txt"} <= names)
+        out = self.tmp / "x"
+        backend.extract(parts[0], out)
+        self.assertEqual((out / "big.bin").read_bytes(), (self.src / "big.bin").read_bytes())
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_rar_encrypted_names_hide_listing(self) -> None:
+        target = self.tmp / "out.rar"
+        backend.create_archive(
+            target, [self.src / "pasta"], password="segredo", encrypt_names=True, test_after=True
+        )
+        with self.assertRaises(backend.ArchiveError):
+            backend.list_entries(target)
+        names = {e.name for e in backend.list_entries(target, password="segredo")}
+        self.assertIn("pasta/nota.txt", names)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_sevenzip_volumes_then_delete_sources(self) -> None:
+        target = self.tmp / "out.7z"
+        backend.create_archive(
+            target,
+            [self.src / "big.bin", self.src / "pasta"],
+            fmt="7z",
+            level=0,
+            volume_size=100_000,
+            delete_sources=True,
+        )
+        self.assertTrue((self.tmp / "out.7z.002").is_file())
+        self.assertFalse((self.src / "big.bin").exists())
+        self.assertFalse((self.src / "pasta").exists())
+        out = self.tmp / "x"
+        backend.extract(self.tmp / "out.7z.001", out)
+        self.assertEqual((out / "pasta" / "nota.txt").read_text(encoding="utf-8"), "nota")
+
+    def test_tar_delete_sources(self) -> None:
+        target = self.tmp / "out.tar.gz"
+        backend.create_archive(target, [self.src / "pasta"], fmt="tar.gz", delete_sources=True)
+        self.assertFalse((self.src / "pasta").exists())
+        names = {e.name for e in backend.list_entries(target)}
+        self.assertIn("pasta/nota.txt", names)
+
+
+class SplitEntriesTest(unittest.TestCase):
+    """RAR dividido: ``unrar lt -v`` repete o item em cada volume."""
+
+    def test_parts_are_merged(self) -> None:
+        parts = [
+            backend.Entry("big.bin", 300, False, packed_size=100),
+            backend.Entry("pasta", 0, True),
+            backend.Entry("big.bin", 300, False, packed_size=120, crc="ABCD1234"),
+        ]
+        merged = backend._merge_split_entries(parts)
+        self.assertEqual([e.name for e in merged], ["big.bin", "pasta"])
+        self.assertEqual(merged[0].packed_size, 220)
+        self.assertEqual(merged[0].crc, "ABCD1234")
+        self.assertEqual(merged[0].size, 300)
+
+
+class TestArchiveTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_corrupted_tar_fails(self) -> None:
+        good = self.tmp / "a.tar.gz"
+        with tarfile.open(good, "w:gz") as tar:
+            data = self.tmp / "d.bin"
+            data.write_bytes(os.urandom(200_000))
+            tar.add(data, arcname="d.bin")
+        backend.test_archive(good)
+        bad = self.tmp / "b.tar.gz"
+        raw = good.read_bytes()
+        bad.write_bytes(raw[: len(raw) // 2])
+        with self.assertRaises(backend.ArchiveError):
+            backend.test_archive(bad)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_corrupted_zip_fails(self) -> None:
+        import zipfile
+
+        good = self.tmp / "a.zip"
+        with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("d.bin", os.urandom(50_000))
+        backend.test_archive(good)
+        raw = bytearray(good.read_bytes())
+        raw[100:120] = b"\0" * 20
+        bad = self.tmp / "b.zip"
+        bad.write_bytes(bytes(raw))
+        with self.assertRaises(backend.ArchiveError):
+            backend.test_archive(bad)
+
+
 class FormatSizeTest(unittest.TestCase):
     def test_units(self) -> None:
         self.assertEqual(backend.format_size(0), "0 B")

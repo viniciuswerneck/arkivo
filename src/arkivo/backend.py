@@ -6,6 +6,7 @@ testada e reutilizada por uma futura CLI.
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import shutil
@@ -14,7 +15,7 @@ import tarfile
 import tempfile
 import threading
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -151,12 +152,13 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
     error = ""
     # unrar lê RAR nativamente; para os demais formatos o 7z é mais confiável.
     if tools.unrar and (is_rar(path) or not tools.sevenzip):
-        cmd = [tools.unrar, "lt", "-c-", NO_FILE_LISTS]
+        # -v: num RAR dividido, lista todos os volumes (sem ele, só o primeiro).
+        cmd = [tools.unrar, "lt", "-v", "-c-", NO_FILE_LISTS]
         cmd.append(f"-p{password}" if password else "-p-")
         cmd += ["--", str(path)]
         proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
         if proc.returncode == 0:
-            entries = _parse_lt(proc.stdout)
+            entries = _merge_split_entries(_parse_lt(proc.stdout))
             if entries or not tools.sevenzip:
                 return entries
         else:
@@ -333,52 +335,239 @@ def create_archive(
     fmt: str = "rar",
     level: int = 3,
     password: str | None = None,
+    volume_size: int | None = None,
+    solid: bool = False,
+    recovery_percent: int = 0,
+    encrypt_names: bool = False,
+    test_after: bool = False,
+    delete_sources: bool = False,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
 ) -> None:
-    """Cria um arquivo RAR (via ``rar``) ou ZIP/7z/tar (via ``7z``).
+    """Cria um arquivo RAR (via ``rar``) ou ZIP/7z/tar (via ``7z``/tarfile).
 
-    Cada origem é adicionada em uma chamada própria, com ``cwd`` na pasta dela.
-    Isso evita o comportamento de máscara recursiva do ``rar -r`` (que, ao
-    receber ``a.txt``, varreria subpastas atrás de outros ``a.txt``).
+    Parâmetros como os da aba "Geral" do WinRAR (F16-7):
+
+    - ``volume_size``: dividir em volumes deste tamanho, em bytes (RAR, ZIP, 7z);
+    - ``solid``: arquivo sólido (só RAR; o 7z já é sólido por padrão);
+    - ``recovery_percent``: registro de recuperação, em % (só RAR);
+    - ``encrypt_names``: criptografar também os nomes (RAR e 7z; exige senha);
+    - ``test_after``: testar o arquivo criado;
+    - ``delete_sources``: apagar as origens depois de criar. O arquivo é sempre
+      testado antes, e nada é apagado se o teste falhar.
+
+    Sem volumes, cada origem é adicionada em uma chamada própria, com ``cwd``
+    na pasta dela. Isso evita o comportamento de máscara recursiva do
+    ``rar -r`` (que, ao receber ``a.txt``, varreria subpastas atrás de outros
+    ``a.txt``). Volumes não podem ser atualizados depois de criados, então com
+    ``volume_size`` tudo vai numa chamada só.
     """
     target = Path(archive).expanduser().resolve()
     items = [Path(s).expanduser().resolve() for s in sources]
     if not items:
         raise ArchiveError("Nenhum item informado para compactar.")
-
-    tar_compression = _TAR_FORMATS.get(fmt.lower())
-    if tar_compression:
-        if password:
-            raise ArchiveError("O formato tar não suporta senha. Use 7z, ZIP ou RAR.")
-        _create_tar(target, items, tar_compression, level, on_progress, cancel)
-        return
-
-    tools = detect_tools()
-    is_rar_format = fmt.lower() == "rar"
-    if is_rar_format:
-        if not tools.rar:
-            raise ArchiveError("O binário 'rar' não está instalado (necessário para criar RAR).")
-        binary = tools.rar
-        switches = ["a", f"-m{level}", NO_FILE_LISTS]
-        if password:
-            switches.append(f"-p{password}")
-    else:
-        if not tools.sevenzip:
-            raise ArchiveError("O binário '7z' não está instalado.")
-        binary = tools.sevenzip
-        switches = ["a", "-y", f"-mx{level}"]
-        if password:
-            switches.append(f"-p{password}")
-
+    fmt = fmt.lower()
+    _check_create_options(
+        fmt,
+        password=password,
+        volume_size=volume_size,
+        solid=solid,
+        recovery_percent=recovery_percent,
+        encrypt_names=encrypt_names,
+    )
     for item in items:
         if not item.exists():
             raise ArchiveError(f"Item não encontrado: {item}")
-        cmd = [binary, *switches]
-        if item.is_dir() and is_rar_format:
-            cmd.append("-r")
-        cmd += ["--", str(target), item.name]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+    if delete_sources:
+        for item in items:
+            if item.is_dir() and target.is_relative_to(item):
+                raise ArchiveError(
+                    f"O arquivo seria criado dentro de {item.name}, que vai ser apagada. "
+                    "Escolha outro destino."
+                )
+
+    tar_compression = _TAR_FORMATS.get(fmt)
+    if tar_compression:
+        _create_tar(target, items, tar_compression, level, on_progress, cancel)
+    else:
+        binary, switches = _create_command(
+            fmt,
+            level=level,
+            password=password,
+            volume_size=volume_size,
+            solid=solid,
+            recovery_percent=recovery_percent,
+            encrypt_names=encrypt_names,
+        )
+        if volume_size:
+            _create_in_one_call(binary, switches, target, items, on_progress, cancel)
+        else:
+            for item in items:
+                cmd = [binary, *switches]
+                if item.is_dir() and fmt == "rar":
+                    cmd.append("-r")
+                cmd += ["--", str(target), item.name]
+                _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+
+    if test_after or delete_sources:
+        test_archive(_first_volume(target, fmt, volume_size), password=password, cancel=cancel)
+    if delete_sources:
+        for item in items:
+            if item.is_dir() and not item.is_symlink():
+                shutil.rmtree(item)
+            else:
+                item.unlink()
+
+
+def _check_create_options(
+    fmt: str,
+    *,
+    password: str | None,
+    volume_size: int | None,
+    solid: bool,
+    recovery_percent: int,
+    encrypt_names: bool,
+) -> None:
+    """Recusa combinações que o formato não suporta (melhor do que ignorar)."""
+    is_tar = fmt in _TAR_FORMATS
+    if is_tar and password:
+        raise ArchiveError("O formato tar não suporta senha. Use 7z, ZIP ou RAR.")
+    if volume_size is not None:
+        if is_tar:
+            raise ArchiveError("O formato tar não pode ser dividido em volumes.")
+        if volume_size < 1:
+            raise ArchiveError("O tamanho do volume precisa ser maior que zero.")
+    if solid and fmt != "rar":
+        raise ArchiveError("Arquivo sólido só se aplica a RAR (o 7z já é sólido).")
+    if recovery_percent:
+        if fmt != "rar":
+            raise ArchiveError("Registro de recuperação só existe em RAR.")
+        if not 1 <= recovery_percent <= 100:
+            raise ArchiveError("O registro de recuperação vai de 1% a 100%.")
+    if encrypt_names:
+        if fmt not in ("rar", "7z"):
+            raise ArchiveError("Só RAR e 7z criptografam os nomes dos arquivos.")
+        if not password:
+            raise ArchiveError("Criptografar os nomes exige uma senha.")
+
+
+def _create_command(
+    fmt: str,
+    *,
+    level: int,
+    password: str | None,
+    volume_size: int | None,
+    solid: bool,
+    recovery_percent: int,
+    encrypt_names: bool,
+) -> tuple[str, list[str]]:
+    """Binário e switches de ``rar a`` / ``7z a`` (sem destino nem origens)."""
+    tools = detect_tools()
+    if fmt == "rar":
+        if not tools.rar:
+            raise ArchiveError("O binário 'rar' não está instalado (necessário para criar RAR).")
+        switches = ["a", f"-m{level}", NO_FILE_LISTS]
+        if password:
+            # -hp também criptografa os nomes (a listagem passa a pedir senha).
+            switches.append(f"-hp{password}" if encrypt_names else f"-p{password}")
+        if solid:
+            switches.append("-s")
+        if recovery_percent:
+            switches.append(f"-rr{recovery_percent}%")
+        if volume_size:
+            switches.append(f"-v{volume_size}b")
+        return tools.rar, switches
+
+    if not tools.sevenzip:
+        raise ArchiveError("O binário '7z' não está instalado.")
+    switches = ["a", "-y", f"-mx{level}"]
+    if password:
+        switches.append(f"-p{password}")
+        if encrypt_names:
+            switches.append("-mhe=on")
+    if volume_size:
+        switches.append(f"-v{volume_size}b")
+    return tools.sevenzip, switches
+
+
+def _create_in_one_call(
+    binary: str,
+    switches: list[str],
+    target: Path,
+    items: list[Path],
+    on_progress: ProgressCallback | None,
+    cancel: threading.Event | None,
+) -> None:
+    """Uma chamada só, com os itens pelo nome (sem os caminhos de cima).
+
+    Itens da mesma pasta são passados a partir dela. De pastas diferentes,
+    entram por links simbólicos numa pasta temporária (rar e 7z seguem links
+    ao compactar). Sem ``-r``: o rar já inclui pastas inteiras e assim não
+    procura ``a.txt`` dentro das subpastas.
+    """
+    names = [item.name for item in items]
+    if len(set(names)) != len(names):
+        raise ArchiveError("Há itens com o mesmo nome em pastas diferentes; não dá para dividir.")
+    parents = {item.parent for item in items}
+    if len(parents) == 1:
+        cmd = [binary, *switches, "--", str(target), *names]
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(parents.pop()))
+        return
+    with tempfile.TemporaryDirectory(prefix="arkivo-stage-") as stage:
+        for item in items:
+            (Path(stage) / item.name).symlink_to(item, target_is_directory=item.is_dir())
+        cmd = [binary, *switches, "--", str(target), *names]
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=stage)
+
+
+def _first_volume(target: Path, fmt: str, volume_size: int | None) -> Path:
+    """Caminho por onde abrir/testar o arquivo recém-criado."""
+    if not volume_size:
+        return target
+    if fmt == "rar":
+        stem = target.name[:-4] if target.name.lower().endswith(".rar") else target.name
+        parts = sorted(target.parent.glob(glob.escape(stem) + ".part*.rar"))
+        if parts:
+            return parts[0]
+        return target  # coube num volume só
+    first = target.with_name(target.name + ".001")
+    return first if first.exists() else target
+
+
+def test_archive(
+    archive: str | os.PathLike[str],
+    *,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> None:
+    """Testa a integridade (``unrar t`` / ``7z t``; tar é lido por inteiro)."""
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+    if _tar_compression(src):
+        try:
+            with _open_tar(src) as tar:
+                for member in tar:
+                    if cancel is not None and cancel.is_set():
+                        raise ArchiveError("Operação cancelada.")
+                    if member.isfile():
+                        handle = tar.extractfile(member)
+                        if handle is not None:
+                            while handle.read(1 << 20):
+                                pass
+        except (tarfile.TarError, OSError, EOFError) as exc:
+            raise ArchiveError(f"Arquivo corrompido: {exc}") from exc
+        return
+    tools = detect_tools()
+    secret = f"-p{password}" if password else "-p-"
+    if tools.unrar and (is_rar(src) or not tools.sevenzip):
+        cmd = [tools.unrar, "t", NO_FILE_LISTS, secret, "--", str(src)]
+    elif tools.sevenzip:
+        cmd = [tools.sevenzip, "t", "-y", secret, "--", str(src)]
+    else:
+        raise ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
+    _run(cmd, on_progress=on_progress, cancel=cancel)
 
 
 # --- tar comprimido (tar.gz/tar.bz2/tar.xz) -----------------------------------
@@ -601,6 +790,27 @@ def _normalize_method(value: str | None) -> str | None:
     if match:
         return f"-m{match.group(1)}"
     return text
+
+
+def _merge_split_entries(entries: list[Entry]) -> list[Entry]:
+    """Junta as partes de um item que atravessa volumes (``unrar lt -v``).
+
+    Cada volume repete o item com o pedaço que contém: soma o tamanho
+    compactado e fica com o CRC32 que aparecer (só a última parte o traz).
+    """
+    merged: dict[str, Entry] = {}
+    for entry in entries:
+        first = merged.get(entry.name)
+        if first is None:
+            merged[entry.name] = entry
+            continue
+        packed = (
+            None
+            if first.packed_size is None and entry.packed_size is None
+            else (first.packed_size or 0) + (entry.packed_size or 0)
+        )
+        merged[entry.name] = replace(first, packed_size=packed, crc=first.crc or entry.crc)
+    return list(merged.values())
 
 
 def _parse_lt(output: str) -> list[Entry]:

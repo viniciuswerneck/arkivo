@@ -37,8 +37,8 @@ Regras:
 | 11 | Robustez do núcleo (P0) | 14 | **8** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **6** |
-| **Total** | | **105** | **79 (75%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
+| **Total** | | **105** | **80 (76%)** |
 
 ---
 
@@ -430,10 +430,21 @@ Regras:
     são extraídos numa thread para a pasta da sessão e o gerenciador copia só
     eles, sem as pastas de cima. Soltar de volta na própria janela é ignorado.
   - ✅ Confirmado arrastando para o Nautilus.
-- [ ] **F16-7** Parâmetros de criação como no WinRAR
+- [x] **F16-7** Parâmetros de criação como no WinRAR
   - Aceite: volumes (`-v`), sólido (`-s`), registro de recuperação (`-rr`),
     criptografar nomes (`-hp`), excluir originais após compactar e testar
     após compactar, cada um com teste do comando gerado
+  - ✅ Grupo "Opções" no "Novo arquivo": dividir em volumes (lista do WinRAR
+    ou tamanho em MB), sólido e registro de recuperação de 3% (RAR),
+    criptografar nomes (RAR `-hp`, 7z `-mhe=on`; exige senha), testar e
+    excluir após compactar. Cada opção só fica ativa nos formatos que a
+    suportam e o backend recusa combinações inválidas. Com volumes tudo vai
+    numa chamada só (volumes não aceitam atualização), com links simbólicos
+    quando as origens estão em pastas diferentes. Excluir sempre testa antes e
+    não apaga nada se o teste falhar, nem se o arquivo for criado dentro de
+    uma origem. Novo `backend.test_archive`, usado também pelo "Testar".
+    Achado no caminho: abrir um `.part1.rar` listava só o primeiro volume
+    (agora `unrar lt -v`, juntando as partes de cada item).
 - [ ] **F16-8** Excluir e adicionar em ZIP e 7z
   - Aceite: `Del` e Adicionar funcionam em ZIP/7z via `7z d`/`7z a`
 - [ ] **F16-9** Renomear dentro do arquivo (`F2`)
@@ -496,3 +507,4 @@ Regras:
 | 2026-12-11 | — | **F16-5**: arquivos compactados dentro de outros abrem na própria janela, com subir voltando ao externo e oferta de gravar alterações nele. 162 testes. |
 | 2026-12-11 | — | **F11-14**: extrair uma pasta de um RAR extraía o arquivo inteiro quando havia uma pasta de mesmo nome no diretório atual, e `rar d` com `pasta/` apagava todos os itens. Achado na F16-6. 173 testes. |
 | 2026-12-11 | — | **F16-6**: arrastar itens da lista para o gerenciador de arquivos extrai esses itens no destino, só ao soltar e em segundo plano. Confirmado no Nautilus. 173 testes. |
+| 2026-12-11 | — | **F16-7**: opções de criação do WinRAR (volumes, sólido, recuperação, nomes criptografados, testar e excluir após compactar). RAR dividido passa a listar todos os volumes. 191 testes. |

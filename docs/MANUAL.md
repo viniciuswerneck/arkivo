@@ -84,6 +84,12 @@ _(captura de tela do assistente de instalação)_
 RAR (abrir, criar, listar, extrair, reparar), ZIP, 7z, tar, gzip, bzip2, xz.
 A criação de RAR requer o binário `rar` no sistema (trialware, não redistribuído).
 
+No "Novo arquivo", o grupo **Opções** traz o que o WinRAR oferece na criação:
+dividir em volumes (100 MB, CD, FAT32, DVD ou um tamanho em MB), arquivo
+sólido e registro de recuperação (RAR), criptografar nomes de arquivos (RAR e
+7z, com senha), testar após compactar e excluir os originais após compactar.
+Os originais só são apagados se o arquivo criado passar no teste.
+
 ![Dialog de criação de arquivo com formato RAR selecionado](assets/manual/create-dialog.png)
  _(captura de tela do diálogo "Novo arquivo" com formato RAR)_
 

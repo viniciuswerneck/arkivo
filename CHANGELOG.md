@@ -7,6 +7,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Opções de criação como no WinRAR** no "Novo arquivo": dividir em volumes,
+  arquivo sólido, registro de recuperação, criptografar nomes de arquivos,
+  testar após compactar e excluir os originais após compactar (só depois de
+  o arquivo passar no teste). Cada opção aparece só nos formatos que a
+  suportam.
 - **Arrastar itens da lista para o gerenciador de arquivos** extrai esses
   itens onde forem soltos, como arrastar do WinRAR para o Explorer. A extração
   só acontece ao soltar (em segundo plano), e só os itens arrastados chegam ao
@@ -46,6 +51,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Abrir um RAR dividido mostrava só os arquivos do primeiro volume**; agora
+  lista todos os volumes, com cada arquivo uma vez só.
 - **Extrair uma pasta de um RAR podia extrair o arquivo inteiro**: o `unrar`
   tratava o nome como pasta de destino quando ele terminava em `/` ou
   coincidia com uma pasta do diretório atual (por exemplo, `Documentos` com o

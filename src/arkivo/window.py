@@ -1159,6 +1159,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
                     fmt=config["fmt"],
                     level=config["level"],
                     password=config["password"],
+                    **config["options"],
                     on_progress=lambda fraction, message: GLib.idle_add(
                         self._safe_update_progress, task.id, fraction, message
                     ),
@@ -1921,23 +1922,13 @@ class ArkivoWindow(Adw.ApplicationWindow):
             cancel = threading.Event()
             task.set_cancel_event(cancel)
             try:
-                # Use unrar t or 7z t to test integrity
-                tools = backend.detect_tools()
-                if tools.unrar and (backend.is_rar(archive) or not tools.sevenzip):
-                    cmd = [tools.unrar, "t", backend.NO_FILE_LISTS]
-                    cmd.append("-p-")
-                    cmd += ["--", str(archive)]
-                elif tools.sevenzip:
-                    cmd = [tools.sevenzip, "t", "-y"]
-                    cmd.append("-p-")
-                    cmd += ["--", str(archive)]
-                else:
-                    raise backend.ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
-
-                def on_progress(fraction, message):
-                    GLib.idle_add(self._safe_update_progress, task.id, fraction, message)
-
-                backend._run(cmd, on_progress=on_progress, cancel=cancel)
+                backend.test_archive(
+                    archive,
+                    on_progress=lambda fraction, message: GLib.idle_add(
+                        self._safe_update_progress, task.id, fraction, message
+                    ),
+                    cancel=cancel,
+                )
             except backend.ArchiveError as exc:
                 GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
             else:

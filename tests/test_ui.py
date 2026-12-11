@@ -851,6 +851,75 @@ class CreateArchiveDialogSourceTest(unittest.TestCase):
         self.assertEqual(self.dialog._sources, [b.resolve()])
         self.assertEqual(self.dialog._store.get_n_items(), 1)
 
+    def _format(self, name: str) -> None:
+        model = self.dialog._fmt_row.get_model()
+        for index in range(model.get_n_items()):
+            if model.get_string(index) == name:
+                self.dialog._fmt_row.set_selected(index)
+                return
+        raise AssertionError(name)
+
+    def _sensitive(self) -> dict[str, bool]:
+        d = self.dialog
+        return {
+            "volumes": d._volume_row.get_sensitive(),
+            "solid": d._solid_row.get_sensitive(),
+            "recovery": d._recovery_row.get_sensitive(),
+            "encrypt_names": d._encrypt_names_row.get_sensitive(),
+        }
+
+    def test_options_follow_format_and_password(self) -> None:
+        self._format("RAR")
+        self.assertEqual(
+            self._sensitive(),
+            {"volumes": True, "solid": True, "recovery": True, "encrypt_names": False},
+        )
+        self.dialog._pwd_row.set_text("x")
+        self.assertTrue(self._sensitive()["encrypt_names"])
+        self._format("ZIP")
+        self.assertEqual(
+            self._sensitive(),
+            {"volumes": True, "solid": False, "recovery": False, "encrypt_names": False},
+        )
+        self._format("7z")
+        self.assertEqual(
+            self._sensitive(),
+            {"volumes": True, "solid": False, "recovery": False, "encrypt_names": True},
+        )
+        self._format("tar.gz")
+        self.assertFalse(any(self._sensitive().values()))
+
+    def test_options_reach_config(self) -> None:
+        from arkivo.create_dialog import MB, VOLUME_PRESETS
+
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._fill(["a.txt"])
+        self._format("7z")
+        self.assertEqual(
+            self.dialog.get_config()["options"], {"test_after": False, "delete_sources": False}
+        )
+
+        custom = [size for _label, size in VOLUME_PRESETS].index(0)
+        self.dialog._volume_row.set_selected(custom)
+        self.assertTrue(self.dialog._volume_custom_row.get_visible())
+        self.dialog._volume_custom_row.set_value(25)
+        self.dialog._pwd_row.set_text("s")
+        self.dialog._confirm_row.set_text("s")
+        self.dialog._encrypt_names_row.set_active(True)
+        self.dialog._solid_row.set_active(True)  # ignorado: 7z não usa
+        self.dialog._test_row.set_active(True)
+        self.dialog._delete_row.set_active(True)
+        self.assertEqual(
+            self.dialog.get_config()["options"],
+            {
+                "test_after": True,
+                "delete_sources": True,
+                "volume_size": 25 * MB,
+                "encrypt_names": True,
+            },
+        )
+
     def test_remove_without_selection_keeps_all(self) -> None:
         self._fill(["a.txt", "b.txt"])
         self.dialog._remove_selected(None)

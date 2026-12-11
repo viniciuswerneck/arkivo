@@ -38,7 +38,8 @@ e reutilização por CLI futura.
 | `extract(archive, destination, *, password, members, on_progress, cancel, overwrite)` | caminho; `overwrite` ∈ `overwrite`/`skip`/`rename` | `None` (levanta `ArchiveError`) |
 | `find_conflicts(entries, destination, members=None)` | listagem já carregada | nomes que já existem no destino |
 | `default_extract_dir(archive)` | caminho | `<pasta>/<nome sem extensão>` |
-| `create_archive(archive, sources, *, fmt, level, password, on_progress, cancel)` | caminho + itens | `None` |
+| `create_archive(archive, sources, *, fmt, level, password, volume_size, solid, recovery_percent, encrypt_names, test_after, delete_sources, on_progress, cancel)` | caminho + itens; opções recusadas no formato errado | `None` |
+| `test_archive(archive, *, password, on_progress, cancel)` | caminho | `None` (levanta `ArchiveError` se corrompido) |
 | `add_to_archive(archive, sources, *, folder, password, on_progress, cancel)` | arquivo existente + itens + pasta interna | `None` |
 | `can_add_to(archive, tools=None)` | caminho | `bool` (RAR exige `rar`; tar comprimido não) |
 | `is_rar(path)` | caminho | `bool` (assinatura RAR4/RAR5) |
