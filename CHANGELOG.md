@@ -56,6 +56,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **A senha aparecia na linha de comando** do `rar`/`unrar`/`7z` (`-psenha`),
+  legível por qualquer usuário do computador com `ps` enquanto a operação
+  rodava. Agora ela vai pela entrada padrão, e os binários rodam sem terminal
+  (também não podem mais travar perguntando algo no terminal de onde o
+  Arkivo foi aberto).
 - **Abrir um RAR dividido mostrava só os arquivos do primeiro volume**; agora
   lista todos os volumes, com cada arquivo uma vez só.
 - **Extrair uma pasta de um RAR podia extrair o arquivo inteiro**: o `unrar`

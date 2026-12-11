@@ -62,6 +62,57 @@ class PasswordError(ArchiveError):
 _PASSWORD_RE = re.compile(r"incorrect password|wrong password|cannot open encrypted archive", re.I)
 
 
+def _read_password(password: str | None) -> tuple[list[str], str | None]:
+    """Switches e entrada padrão para ``unrar``/``7z`` lerem um arquivo.
+
+    A senha nunca vai na linha de comando (``ps`` e ``/proc/<pid>/cmdline``
+    são legíveis por qualquer usuário): sem ``-p``, os dois a pedem e, sem
+    terminal (``start_new_session``), a leem da entrada padrão. Sem senha,
+    ``-p-`` faz não perguntar nada.
+    """
+    if not password:
+        return ["-p-"], None
+    return [], _password_line(password)
+
+
+def _write_password(password: str | None, switch: str = "-p") -> tuple[list[str], str | None]:
+    """Switches e entrada padrão para ``rar a``/``7z a`` criarem com senha.
+
+    ``-p`` (ou ``-hp``) sem valor faz o binário pedir a senha, que vai pela
+    entrada padrão; sem terminal, ele não pede confirmação.
+    """
+    if not password:
+        return [], None
+    return [switch], _password_line(password)
+
+
+def _password_line(password: str) -> str:
+    if any(ch in password for ch in "\r\n\0"):
+        raise ArchiveError("A senha não pode conter quebras de linha.")
+    return password + "\n"
+
+
+def _capture(cmd: list[str], stdin_text: str | None = None) -> subprocess.CompletedProcess[str]:
+    """Roda e captura a saída, sem terminal e com a senha (se houver) na entrada."""
+    if stdin_text is None:
+        return subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        input=stdin_text,
+        start_new_session=True,
+    )
+
+
 def _failure(text: str, default: str) -> ArchiveError:
     """Erro de um binário externo, com :class:`PasswordError` quando for senha."""
     if _PASSWORD_RE.search(text):
@@ -174,10 +225,9 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
     # unrar lê RAR nativamente; para os demais formatos o 7z é mais confiável.
     if tools.unrar and (is_rar(path) or not tools.sevenzip):
         # -v: num RAR dividido, lista todos os volumes (sem ele, só o primeiro).
-        cmd = [tools.unrar, "lt", "-v", "-c-", NO_FILE_LISTS]
-        cmd.append(f"-p{password}" if password else "-p-")
-        cmd += ["--", str(path)]
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        secret, stdin_text = _read_password(password)
+        cmd = [tools.unrar, "lt", "-v", "-c-", NO_FILE_LISTS, *secret, "--", str(path)]
+        proc = _capture(cmd, stdin_text)
         if proc.returncode == 0:
             entries = _merge_split_entries(_parse_lt(proc.stdout))
             if entries or not tools.sevenzip:
@@ -244,8 +294,8 @@ def extract(
     unrar = tools.unrar
     use_unrar = unrar is not None and (is_rar(src) or not tools.sevenzip)
     if use_unrar and unrar is not None:
-        cmd = [unrar, "x", _UNRAR_OVERWRITE[overwrite], "-y", NO_FILE_LISTS]
-        cmd.append(f"-p{password}" if password else "-p-")
+        secret, stdin_text = _read_password(password)
+        cmd = [unrar, "x", _UNRAR_OVERWRITE[overwrite], "-y", NO_FILE_LISTS, *secret]
         cmd += ["--", str(src.absolute())]
         if members:
             # O unrar lê como pasta de destino um nome terminado em "/" OU que
@@ -255,11 +305,11 @@ def extract(
             cmd.extend(_without_trailing_slash(members))
         cmd.append(str(dest.absolute()) + os.sep)
         with tempfile.TemporaryDirectory(prefix="arkivo-unrar-") as empty_cwd:
-            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd)
+            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd, stdin_text=stdin_text)
         return
     elif tools.sevenzip:
-        cmd = [tools.sevenzip, "x", "-y", _SEVENZIP_OVERWRITE[overwrite], f"-o{dest}"]
-        cmd.append(f"-p{password}" if password else "-p-")
+        secret, stdin_text = _read_password(password)
+        cmd = [tools.sevenzip, "x", "-y", _SEVENZIP_OVERWRITE[overwrite], f"-o{dest}", *secret]
         # No 7z, "--" encerra tanto os switches quanto as listas "@arquivo".
         cmd += ["--", str(src)]
         if members:
@@ -267,7 +317,7 @@ def extract(
     else:
         raise ArchiveError("Instale 'unrar' ou '7z' para extrair arquivos.")
 
-    _run(cmd, on_progress=on_progress, cancel=cancel)
+    _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
 
 
 _ARCHIVE_SUFFIXES = (
@@ -416,7 +466,7 @@ def create_archive(
     if tar_compression:
         _create_tar(target, items, tar_compression, level, on_progress, cancel)
     else:
-        binary, switches = _create_command(
+        binary, switches, stdin_text = _create_command(
             fmt,
             level=level,
             password=password,
@@ -426,14 +476,20 @@ def create_archive(
             encrypt_names=encrypt_names,
         )
         if volume_size:
-            _create_in_one_call(binary, switches, target, items, on_progress, cancel)
+            _create_in_one_call(binary, switches, target, items, on_progress, cancel, stdin_text)
         else:
             for item in items:
                 cmd = [binary, *switches]
                 if item.is_dir() and fmt == "rar":
                     cmd.append("-r")
                 cmd += ["--", str(target), item.name]
-                _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+                _run(
+                    cmd,
+                    on_progress=on_progress,
+                    cancel=cancel,
+                    cwd=str(item.parent),
+                    stdin_text=stdin_text,
+                )
 
     if test_after or delete_sources:
         test_archive(_first_volume(target, fmt, volume_size), password=password, cancel=cancel)
@@ -486,34 +542,35 @@ def _create_command(
     solid: bool,
     recovery_percent: int,
     encrypt_names: bool,
-) -> tuple[str, list[str]]:
-    """Binário e switches de ``rar a`` / ``7z a`` (sem destino nem origens)."""
+) -> tuple[str, list[str], str | None]:
+    """Binário, switches de ``rar a`` / ``7z a`` (sem destino nem origens) e
+    o que mandar na entrada padrão (a senha, que não vai na linha de comando)."""
     tools = detect_tools()
     if fmt == "rar":
         if not tools.rar:
             raise ArchiveError("O binário 'rar' não está instalado (necessário para criar RAR).")
         switches = ["a", f"-m{level}", NO_FILE_LISTS]
-        if password:
-            # -hp também criptografa os nomes (a listagem passa a pedir senha).
-            switches.append(f"-hp{password}" if encrypt_names else f"-p{password}")
+        # -hp também criptografa os nomes (a listagem passa a pedir senha).
+        secret, stdin_text = _write_password(password, "-hp" if encrypt_names else "-p")
+        switches += secret
         if solid:
             switches.append("-s")
         if recovery_percent:
             switches.append(f"-rr{recovery_percent}%")
         if volume_size:
             switches.append(f"-v{volume_size}b")
-        return tools.rar, switches
+        return tools.rar, switches, stdin_text
 
     if not tools.sevenzip:
         raise ArchiveError("O binário '7z' não está instalado.")
     switches = ["a", "-y", f"-mx{level}"]
-    if password:
-        switches.append(f"-p{password}")
-        if encrypt_names:
-            switches.append("-mhe=on")
+    secret, stdin_text = _write_password(password)
+    switches += secret
+    if password and encrypt_names:
+        switches.append("-mhe=on")
     if volume_size:
         switches.append(f"-v{volume_size}b")
-    return tools.sevenzip, switches
+    return tools.sevenzip, switches, stdin_text
 
 
 def _create_in_one_call(
@@ -523,6 +580,7 @@ def _create_in_one_call(
     items: list[Path],
     on_progress: ProgressCallback | None,
     cancel: threading.Event | None,
+    stdin_text: str | None = None,
 ) -> None:
     """Uma chamada só, com os itens pelo nome (sem os caminhos de cima).
 
@@ -537,13 +595,19 @@ def _create_in_one_call(
     parents = {item.parent for item in items}
     if len(parents) == 1:
         cmd = [binary, *switches, "--", str(target), *names]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(parents.pop()))
+        _run(
+            cmd,
+            on_progress=on_progress,
+            cancel=cancel,
+            cwd=str(parents.pop()),
+            stdin_text=stdin_text,
+        )
         return
     with tempfile.TemporaryDirectory(prefix="arkivo-stage-") as stage:
         for item in items:
             (Path(stage) / item.name).symlink_to(item, target_is_directory=item.is_dir())
         cmd = [binary, *switches, "--", str(target), *names]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=stage)
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=stage, stdin_text=stdin_text)
 
 
 def _first_volume(target: Path, fmt: str, volume_size: int | None) -> Path:
@@ -590,17 +654,17 @@ def test_archive(
             raise ArchiveError(f"Arquivo corrompido: {exc}") from exc
         return
     tools = detect_tools()
-    secret = f"-p{password}" if password else "-p-"
+    secret, stdin_text = _read_password(password)
     names = _without_trailing_slash(members or [])
     if tools.unrar and (is_rar(src) or not tools.sevenzip):
-        cmd = [tools.unrar, "t", NO_FILE_LISTS, secret, "--", str(src.absolute()), *names]
+        cmd = [tools.unrar, "t", NO_FILE_LISTS, *secret, "--", str(src.absolute()), *names]
     elif tools.sevenzip:
-        cmd = [tools.sevenzip, "t", "-y", secret, "--", str(src.absolute()), *names]
+        cmd = [tools.sevenzip, "t", "-y", *secret, "--", str(src.absolute()), *names]
     else:
         raise ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
     # Pasta vazia: o unrar não confunde um nome com uma pasta existente.
     with tempfile.TemporaryDirectory(prefix="arkivo-test-") as empty_cwd:
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd)
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd, stdin_text=stdin_text)
 
 
 def needs_password(entries: Iterable[Entry], members: Sequence[str] | None = None) -> bool:
@@ -781,16 +845,31 @@ def _run(
     on_progress: ProgressCallback | None,
     cancel: threading.Event | None,
     cwd: str | None = None,
+    stdin_text: str | None = None,
 ) -> None:
+    """Executa um binário externo acompanhando a saída.
+
+    Sempre numa sessão nova, sem terminal: assim nenhum binário pergunta nada
+    no terminal de onde o Arkivo foi aberto (e trava esperando). A senha, se
+    houver, vai por ``stdin_text`` (veja :func:`_read_password`).
+    """
     with subprocess.Popen(
         cmd,
+        stdin=subprocess.PIPE if stdin_text is not None else subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
         errors="replace",
         bufsize=1,
         cwd=cwd,
+        start_new_session=True,
     ) as proc:
+        if stdin_text is not None and proc.stdin is not None:
+            try:
+                proc.stdin.write(stdin_text)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass  # terminou sem ler (ex.: arquivo sem senha)
         buffers: list[str] = []
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -934,10 +1013,9 @@ def is_rar(path: Path) -> bool:
 
 
 def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
-    cmd = [binary, "l", "-ba", "-slt"]
-    cmd.append(f"-p{password}" if password else "-p-")
-    cmd += ["--", str(path)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    secret, stdin_text = _read_password(password)
+    cmd = [binary, "l", "-ba", "-slt", *secret, "--", str(path)]
+    proc = _capture(cmd, stdin_text)
     if proc.returncode != 0:
         raise _failure(
             proc.stdout + proc.stderr, _last_error(proc) or "Não foi possível abrir o arquivo."
@@ -1037,7 +1115,7 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
         with tempfile.TemporaryDirectory(prefix="arkivo-comment-") as tmp:
             out = Path(tmp) / "comentario.txt"
             cmd = [tools.rar, "cw", "-idq", "-y", NO_FILE_LISTS, "--", str(src), str(out)]
-            proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+            proc = _capture(cmd)
             if proc.returncode != 0:
                 raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
             # Sem comentário, o rar não cria o arquivo de saída.
@@ -1047,7 +1125,7 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
 
     if tools.unrar:
         cmd = [tools.unrar, "lt", NO_FILE_LISTS, "-p-", "--", str(src)]
-        proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+        proc = _capture(cmd)
         if proc.returncode != 0:
             raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
         return _parse_comment(proc.stdout)
@@ -1156,28 +1234,38 @@ def add_to_archive(
     if is_rar(target) or target.suffix.lower() == ".rar":
         if not tools.rar:
             raise ArchiveError("O binário 'rar' não está instalado (necessário para alterar RAR).")
+        secret, stdin_text = _write_password(password)
         for item in items:
-            cmd = [tools.rar, "a", "-m3", NO_FILE_LISTS]
-            if password:
-                cmd.append(f"-p{password}")
+            cmd = [tools.rar, "a", "-m3", NO_FILE_LISTS, *secret]
             if inner:
                 cmd.append(f"-ap{inner}")
             if item.is_dir():
                 cmd.append("-r")
             cmd += ["--", str(target), item.name]
-            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+            _run(
+                cmd,
+                on_progress=on_progress,
+                cancel=cancel,
+                cwd=str(item.parent),
+                stdin_text=stdin_text,
+            )
         return
 
     if not tools.sevenzip:
         raise ArchiveError("O binário '7z' não está instalado.")
-    switches = [tools.sevenzip, "a", "-y"]
-    if password:
-        switches.append(f"-p{password}")
+    secret, stdin_text = _write_password(password)
+    switches = [tools.sevenzip, "a", "-y", *secret]
 
     if not inner:
         for item in items:
             cmd = [*switches, "--", str(target), item.name]
-            _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+            _run(
+                cmd,
+                on_progress=on_progress,
+                cancel=cancel,
+                cwd=str(item.parent),
+                stdin_text=stdin_text,
+            )
         return
 
     with tempfile.TemporaryDirectory(prefix="arkivo-add-") as tmp:
@@ -1191,7 +1279,7 @@ def add_to_archive(
             link.symlink_to(item, target_is_directory=item.is_dir())
         top = inner.split("/", 1)[0]
         cmd = [*switches, "--", str(target), top]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(stage))
+        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(stage), stdin_text=stdin_text)
 
 
 def remove_from_archive(
@@ -1242,9 +1330,8 @@ def create_sfx(
     if not tools.rar:
         raise ArchiveError("O binário 'rar' não está instalado.")
 
-    switches = ["a", f"-m{level}", f"-sfx{sfx_module}", NO_FILE_LISTS]
-    if password:
-        switches.append(f"-p{password}")
+    secret, stdin_text = _write_password(password)
+    switches = ["a", f"-m{level}", f"-sfx{sfx_module}", NO_FILE_LISTS, *secret]
 
     for item in items:
         if not item.exists():
@@ -1253,4 +1340,10 @@ def create_sfx(
         if item.is_dir():
             cmd.append("-r")
         cmd += ["--", str(target), item.name]
-        _run(cmd, on_progress=on_progress, cancel=cancel, cwd=str(item.parent))
+        _run(
+            cmd,
+            on_progress=on_progress,
+            cancel=cancel,
+            cwd=str(item.parent),
+            stdin_text=stdin_text,
+        )

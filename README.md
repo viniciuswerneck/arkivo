@@ -287,7 +287,7 @@ Veja [`SECURITY.md`](SECURITY.md). Resumo:
 - Sem `shell=True`, comandos como lista de argumentos
 - Sem rede, sem telemetria, sem auto-update
 - `rar`/`unrar`/`7z` executados localmente com argumentos controlados
-- Riscos conhecidos: zip-slip (mitigação planejada), senha visível em `ps` (aceito no MVP)
+- Nomes internos validados contra zip-slip; a senha nunca vai na linha de comando (não aparece no `ps`)
 
 **Reportar vulnerabilidade:** use **GitHub Security Advisories** (aba *Security* → *Report a vulnerability*).
 

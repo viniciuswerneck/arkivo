@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **9** |
+| 11 | Robustez do núcleo (P0) | 14 | **10** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **81 (77%)** |
+| **Total** | | **105** | **82 (78%)** |
 
 ---
 
@@ -266,8 +266,17 @@ Regras:
     `backend.PasswordError`, `Entry.encrypted`, `needs_password` e
     `check_password`. A CLI (`--extract-here`, `--extract-to-folder`,
     `--extract`) espera a senha antes de extrair.
-- [ ] **F11-7** Senha fora da linha de comando
+- [x] **F11-7** Senha fora da linha de comando
   - Aceite: durante extração de arquivo cifrado, `ps` não contém a senha
+  - ✅ Verificado por binário: `unrar` e `7z` sem `-p` leem a senha da
+    entrada padrão (listar, extrair, testar); `rar a -p`/`-hp` e `7z a -p`
+    sem valor também, sem pedir confirmação quando não há terminal. A
+    variável `RAR` não funciona no `unrar` 7.x. Todos os binários rodam numa
+    sessão nova (`start_new_session`), sem terminal, então nada pergunta no
+    terminal de onde o app foi aberto; sem senha, `-p-` (nunca perguntar) e
+    entrada vazia. Senha com quebra de linha é recusada. Sem risco residual
+    conhecido. `test_ps_does_not_show_password_during_extraction` varre
+    `/proc/*/cmdline` durante uma extração real.
 - [ ] **F11-8** Cancelamento robusto
   - Aceite: cancelar um `7z x` longo encerra o processo dentro do período de
     carência, marca a tarefa como cancelada e inicia a próxima
@@ -519,3 +528,4 @@ Regras:
 | 2026-12-11 | — | **F16-6**: arrastar itens da lista para o gerenciador de arquivos extrai esses itens no destino, só ao soltar e em segundo plano. Confirmado no Nautilus. 173 testes. |
 | 2026-12-11 | — | **F16-7**: opções de criação do WinRAR (volumes, sólido, recuperação, nomes criptografados, testar e excluir após compactar). RAR dividido passa a listar todos os volumes. 191 testes. |
 | 2026-12-11 | — | **F11-6**: arquivos protegidos por senha abrem: a senha é pedida ao abrir (nomes cifrados) ou ao extrair/ver/testar/arrastar (conteúdo cifrado), conferida na hora e guardada só na sessão. 202 testes. |
+| 2026-12-11 | — | **F11-7**: a senha passa pela entrada padrão do `rar`/`unrar`/`7z`, nunca pela linha de comando (não aparece no `ps`), e os binários rodam sem terminal. 206 testes. |

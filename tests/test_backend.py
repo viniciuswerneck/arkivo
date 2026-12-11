@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tarfile
 import tempfile
 import threading
@@ -262,10 +263,13 @@ class CreateOptionsCommandTest(unittest.TestCase):
         )
         self.assertEqual(len(calls), 2)  # sem volumes: uma chamada por origem
         cmd = calls[0].args[0]
-        for switch in ("-s", "-rr3%", "-hppw", "-@"):
+        for switch in ("-s", "-rr3%", "-hp", "-@"):
             self.assertIn(switch, cmd)
-        self.assertNotIn("-ppw", cmd)
+        self.assertNotIn("-p", cmd)
         self.assertLess(cmd.index("-s"), cmd.index("--"))
+        # F11-7: a senha vai pela entrada padrão, nunca na linha de comando.
+        self.assertFalse(any("pw" in arg for arg in cmd))
+        self.assertEqual(calls[0].kwargs["stdin_text"], "pw\n")
 
     def test_rar_volumes_use_one_call_without_recursion(self) -> None:
         calls = self._calls("rar", volume_size=5_000_000)
@@ -277,9 +281,11 @@ class CreateOptionsCommandTest(unittest.TestCase):
         self.assertEqual(calls[0].kwargs["cwd"], str(self.src.resolve()))
 
     def test_sevenzip_options(self) -> None:
-        cmd = self._calls("7z", password="pw", encrypt_names=True, volume_size=1000)[0].args[0]
-        for switch in ("-ppw", "-mhe=on", "-v1000b"):
-            self.assertIn(switch, cmd)
+        call = self._calls("7z", password="pw", encrypt_names=True, volume_size=1000)[0]
+        for switch in ("-p", "-mhe=on", "-v1000b"):
+            self.assertIn(switch, call.args[0])
+        self.assertFalse(any("pw" in arg for arg in call.args[0]))
+        self.assertEqual(call.kwargs["stdin_text"], "pw\n")
 
     def test_test_after_checks_archive_with_password(self) -> None:
         self._calls("zip", password="pw", test_after=True)
@@ -501,6 +507,112 @@ class PasswordTest(unittest.TestCase):
         entries = [backend.Entry("a", 1, False), backend.Entry("d", 0, True)]
         self.assertFalse(backend.needs_password(entries))
         backend.check_password(self.tmp / "nada.zip", "x", entries)  # nada a conferir
+
+
+class PasswordNotInArgvTest(unittest.TestCase):
+    """F11-7: nenhuma operação põe a senha na linha de comando (visível no ``ps``)."""
+
+    SECRET = "SenhaSecreta#42"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        (self.tmp / "a.txt").write_text("a", encoding="utf-8")
+        self.rar = self.tmp / "x.rar"
+        self.rar.write_bytes(b"Rar!\x1a\x07\x01\x00")
+        self.zip = self.tmp / "x.zip"
+        self.zip.write_bytes(b"PK\x03\x04")
+
+    def _commands(self, call, *args, **kwargs) -> list[tuple[list[str], str | None]]:
+        tools = backend.Toolset(unrar="unrar", rar="rar", sevenzip="7z")
+        captured = unittest.mock.MagicMock(
+            return_value=unittest.mock.MagicMock(returncode=0, stdout="", stderr="")
+        )
+        with (
+            unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+            unittest.mock.patch.object(backend, "_run") as run,
+            unittest.mock.patch.object(backend, "_capture", captured),
+        ):
+            call(*args, **kwargs)
+        found = [(c.args[0], c.kwargs.get("stdin_text")) for c in run.call_args_list]
+        found += [
+            (c.args[0], c.args[1] if len(c.args) > 1 else None) for c in captured.call_args_list
+        ]
+        self.assertTrue(found, "nenhum comando executado")
+        return found
+
+    def _assert_hidden(self, found) -> None:
+        for cmd, stdin_text in found:
+            self.assertFalse(any(self.SECRET in arg for arg in cmd), cmd)
+            self.assertEqual(stdin_text, self.SECRET + "\n")
+
+    def test_every_operation(self) -> None:
+        pw = self.SECRET
+        cases = [
+            (backend.list_entries, (self.rar, pw), {}),
+            (backend.list_entries, (self.zip, pw), {}),
+            (backend.extract, (self.rar, self.tmp / "o"), {"password": pw, "validate": False}),
+            (backend.extract, (self.zip, self.tmp / "o"), {"password": pw, "validate": False}),
+            (backend.test_archive, (self.rar,), {"password": pw}),
+            (backend.test_archive, (self.zip,), {"password": pw}),
+            (backend.create_archive, (self.tmp / "n.rar", [self.tmp / "a.txt"]), {"password": pw}),
+            (
+                backend.create_archive,
+                (self.tmp / "n.7z", [self.tmp / "a.txt"]),
+                {"fmt": "7z", "password": pw, "encrypt_names": True},
+            ),
+            (backend.add_to_archive, (self.rar, [self.tmp / "a.txt"]), {"password": pw}),
+            (backend.add_to_archive, (self.zip, [self.tmp / "a.txt"]), {"password": pw}),
+            (
+                backend.add_to_archive,
+                (self.zip, [self.tmp / "a.txt"]),
+                {"password": pw, "folder": "sub"},
+            ),
+            (backend.create_sfx, (self.tmp / "s.exe", [self.tmp / "a.txt"]), {"password": pw}),
+        ]
+        for call, args, kwargs in cases:
+            with self.subTest(
+                call=call.__name__, args=args, **{k: str(v) for k, v in kwargs.items()}
+            ):
+                self._assert_hidden(self._commands(call, *args, **kwargs))
+
+    def test_without_password_never_prompts(self) -> None:
+        for cmd, stdin_text in self._commands(
+            backend.extract, self.rar, self.tmp / "o", validate=False
+        ):
+            self.assertIn("-p-", cmd)
+            self.assertIsNone(stdin_text)
+
+    def test_newline_in_password_is_refused(self) -> None:
+        with self.assertRaises(backend.ArchiveError):
+            backend._read_password("a\nb")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "usa /proc")
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_ps_does_not_show_password_during_extraction(self) -> None:
+        src = self.tmp / "src"
+        src.mkdir()
+        for i in range(3):
+            (src / f"f{i}.bin").write_bytes(os.urandom(3_000_000))
+        archive = self.tmp / "c.7z"
+        backend.create_archive(archive, [src], fmt="7z", level=0, password=self.SECRET)
+
+        seen: list[str] = []
+
+        def scan(_fraction, _message) -> None:
+            # Chamado enquanto o 7z ainda roda: varre o que o ps mostraria.
+            for cmdline in Path("/proc").glob("[0-9]*/cmdline"):
+                try:
+                    text = cmdline.read_bytes().replace(b"\0", b" ").decode(errors="replace")
+                except OSError:
+                    continue
+                if str(archive) in text:
+                    seen.append(text)
+
+        backend.extract(archive, self.tmp / "out", password=self.SECRET, on_progress=scan)
+        self.assertTrue(seen, "o processo do 7z não foi observado")
+        self.assertFalse([text for text in seen if self.SECRET in text])
+        self.assertTrue((self.tmp / "out" / "src" / "f2.bin").is_file())
 
 
 class TestArchiveTest(unittest.TestCase):
