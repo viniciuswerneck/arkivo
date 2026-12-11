@@ -152,6 +152,15 @@ nautilus -q
 O menu de contexto é construído pelo processo do próprio Nautilus — reiniciar
 apenas o Shell GNOME (Alt+F2, `r`) não recarrega a extensão.
 
+**O menu não aparece ou não faz nada?** Rode o Nautilus pelo terminal: a
+extensão avisa o motivo (bindings ausentes, comando `arkivo` não encontrado,
+falha ao iniciar o Arkivo). Para ver também os detalhes:
+
+```bash
+nautilus -q
+NAUTILUS_PYTHON_DEBUG=misc nautilus
+```
+
 ## Linha de comando
 
 ```bash

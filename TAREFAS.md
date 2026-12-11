@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **13** |
+| 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **7** |
-| **Total** | | **105** | **85 (81%)** |
+| **Total** | | **105** | **86 (82%)** |
 
 ---
 
@@ -246,9 +246,16 @@ Regras:
   - ✅ A extensão do Nautilus resolve o executável em qualquer instalação:
     por usuário (`~/.local/bin`), pelo `PATH` (onde o `.deb` instala
     `/usr/bin/arkivo`) ou, em último caso, pelo módulo Python.
-- [ ] **F11-4** A extensão não pode mais falhar em silêncio
+- [x] **F11-4** A extensão não pode mais falhar em silêncio
   - Aceite: aviso via `logging` no caminho de fallback, honrando
     `NAUTILUS_PYTHON_DEBUG`; o módulo ainda importa
+  - ✅ Sem bindings (ou sem `gi`), a extensão continua importando e inerte,
+    mas registra um aviso no logger `arkivo-nautilus` com o motivo e os
+    pacotes a instalar. Com `NAUTILUS_PYTHON_DEBUG` definido, o logger passa
+    a DEBUG com handler próprio e o aviso traz o traceback. Também viraram
+    aviso: o comando `arkivo` não encontrado (caindo em `python3 -m arkivo`)
+    e falha ao iniciar o Arkivo (antes, exceção engolida pelo Nautilus).
+    Manual com a receita para diagnosticar.
 - [x] **F11-5** Abrir e recarregar arquivo sem travar a UI
   - Aceite: `list_entries`/`extract` nunca rodam na thread do GTK; com backend
     lento simulado, `load_archive` retorna imediatamente e a lista é preenchida
@@ -560,3 +567,4 @@ Regras:
 | 2026-12-11 | — | **F11-5**: abrir e recarregar listam numa thread; a janela não trava com arquivos grandes, aberturas superadas são descartadas e uma abertura que falha não estraga o arquivo anterior. 210 testes. |
 | 2026-12-11 | — | **F11-8**: cancelar encerra o processo em até 2 s (SIGTERM, carência, SIGKILL no grupo), mesmo calado ou ignorando o sinal; a fila marca "cancelada" e segue. 214 testes. |
 | 2026-12-11 | — | **F11-9**: CLI valida opções (uso + código 2), processa todos os arquivos um por vez e funciona com o Arkivo já aberto; Nautilus manda a seleção numa chamada só. 224 testes. |
+| 2026-12-11 | — | **F11-4**: a extensão do Nautilus avisa (logging, `NAUTILUS_PYTHON_DEBUG`) quando fica inerte ou não acha/inicia o Arkivo. **Fase 11 concluída.** 229 testes. |

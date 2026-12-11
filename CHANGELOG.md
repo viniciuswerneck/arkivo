@@ -56,6 +56,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Menu do Arkivo sumia do Nautilus sem explicação**: sem as bindings do
+  Nautilus, sem o comando `arkivo` ou com falha ao iniciá-lo, a extensão
+  ficava calada. Agora avisa o motivo no terminal/journal do Nautilus
+  (detalhes com `NAUTILUS_PYTHON_DEBUG=misc`).
 - **Linha de comando e Nautilus com vários arquivos**: `--extract-here a.zip
   b.zip` só tratava bem o primeiro; agora extrai todos, um de cada vez, e
   pula os que não abrem. Com o Arkivo já aberto, "Extrair aqui" pelo

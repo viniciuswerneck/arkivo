@@ -13,6 +13,9 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import io
+import logging
+import os
 import shutil
 import sys
 import tempfile
@@ -366,6 +369,79 @@ class NautilusApiCompatibilityTest(unittest.TestCase):
             extension.get_file_items([FakeFileInfo("file:///tmp/amostra.rar")])
 
 
+class SilentFailureTest(unittest.TestCase):
+    """F11-4: sem bindings ou sem o Arkivo, a extensão avisa em vez de calar."""
+
+    def setUp(self) -> None:
+        # O logger é global: não deixar handlers de um teste no outro.
+        logger = logging.getLogger("arkivo-nautilus")
+        saved = (logger.handlers[:], logger.level)
+        self.addCleanup(lambda: (setattr(logger, "handlers", saved[0]), logger.setLevel(saved[1])))
+        logger.handlers = []
+
+    def _load(self, **kwargs) -> object:
+        ctx = _fake_nautilus(**kwargs)
+        module = ctx.__enter__()
+        self.addCleanup(ctx.__exit__, None, None, None)
+        return module
+
+    def test_missing_nautilus_bindings_warn_and_still_import(self) -> None:
+        with self.assertLogs("arkivo-nautilus", "WARNING") as logs:
+            module = self._load(available=())
+        self.assertIsNone(module.Nautilus)
+        module.ArkivoExtension()  # inerte, mas não quebra o Nautilus
+        self.assertIn("menu do Arkivo desativado", logs.output[0])
+        self.assertIn("nautilus-python", logs.output[0])
+
+    def test_missing_gi_warns_and_still_imports(self) -> None:
+        saved = {name: sys.modules.get(name) for name in ("gi", "gi.repository")}
+        sys.modules["gi"] = None  # type: ignore[assignment]  # força ImportError
+        sys.modules.pop("gi.repository", None)
+        try:
+            spec = importlib.util.spec_from_file_location(MODULE_NAME, EXTENSION_PATH)
+            assert spec is not None and spec.loader is not None
+            module = importlib.util.module_from_spec(spec)
+            with self.assertLogs("arkivo-nautilus", "WARNING"):
+                spec.loader.exec_module(module)
+        finally:
+            for name, previous in saved.items():
+                if previous is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = previous
+        self.assertIsNone(module.Nautilus)
+
+    def test_bindings_present_log_nothing(self) -> None:
+        with mock.patch.object(logging.getLogger("arkivo-nautilus"), "warning") as warn:
+            self._load(available=("4.1",), pinned="4.1")
+        warn.assert_not_called()
+
+    def test_nautilus_python_debug_shows_details(self) -> None:
+        stream = io.StringIO()
+        with (
+            mock.patch.dict(os.environ, {"NAUTILUS_PYTHON_DEBUG": "misc"}),
+            mock.patch("sys.stderr", stream),
+        ):
+            module = self._load(available=())
+        logger = logging.getLogger("arkivo-nautilus")
+        self.assertEqual(logger.level, logging.DEBUG)
+        self.assertTrue(logger.handlers)
+        self.assertIsNone(module.Nautilus)
+        output = stream.getvalue()
+        self.assertIn("menu do Arkivo desativado", output)
+        self.assertIn("Traceback", output)  # detalhes só com a depuração ligada
+
+    def test_launch_failure_is_logged_not_raised(self) -> None:
+        extension = self._load(available=("4.1",), pinned="4.1").ArkivoExtension()
+        with (
+            mock.patch.object(extension, "_get_arkivo_cmd", return_value=["/nao/existe"]),
+            mock.patch("subprocess.Popen", side_effect=FileNotFoundError("sem arquivo")),
+            self.assertLogs("arkivo-nautilus", "WARNING") as logs,
+        ):
+            extension._launch(["--extract-here"], ["/tmp/a.zip"])
+        self.assertIn("não foi possível iniciar o Arkivo", logs.output[0])
+
+
 class LauncherResolutionTest(unittest.TestCase):
     """A extensão precisa encontrar o executável do Arkivo em qualquer instalação.
 
@@ -417,8 +493,10 @@ class LauncherResolutionTest(unittest.TestCase):
             mock.patch.object(Path, "home", return_value=home),
             mock.patch("shutil.which", return_value=None),
             mock.patch.object(Path, "is_file", return_value=False),
+            self.assertLogs("arkivo-nautilus", "WARNING") as logs,
         ):
             self.assertEqual(extension._get_arkivo_cmd(), ["python3", "-m", "arkivo"])
+        self.assertIn("não encontrado", logs.output[0])
 
 
 class NautilusInstallScriptTest(unittest.TestCase):
