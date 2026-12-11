@@ -66,6 +66,9 @@ jobs:
     needs: [lint, tests]
     steps:
       - uses: actions/checkout@v4
+      - name: Dependências de empacotamento
+        # msgfmt (gettext) compila as traduções; a imagem ubuntu-latest não o traz mais.
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gettext
       - name: Construir .deb
         run: ./scripts/build-deb.sh
       - name: Inspecionar pacote
