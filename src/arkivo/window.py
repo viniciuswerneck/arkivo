@@ -263,6 +263,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("repair", self._repair_archive)
         self._add_action("comment", self._show_comment)
         self._add_action("delete", self._delete_selected)
+        self._add_action("rename", self._rename_selected)
         self._add_action("sfx", self._create_sfx)
         self._add_action("close", self._close_archive)
         # Sair fecha a janela (único ponto que pergunta sobre edições em itens
@@ -305,6 +306,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "win.test": ["<Alt>t"],
             "win.view": ["<Alt>v"],
             "win.delete": ["Delete"],
+            "win.rename": ["F2"],
             "win.find": ["<Control>f"],
             "win.wizard": ["<Alt>w"],
             "win.select-all": ["<Control>a"],
@@ -392,6 +394,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         commands.append(_("Reparar"), "win.repair")
         commands.append(_("Ver"), "win.view")
         commands.append(_("Excluir"), "win.delete")
+        commands.append(_("Renomear…"), "win.rename")
         commands.append(_("Localizar…"), "win.find")
         commands.append(_("Assistente"), "win.wizard")
         menu.append_submenu(_("Comandos"), commands)
@@ -750,6 +753,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         menu.append(_("Testar"), "win.test")
         menu.append(_("Reparar"), "win.repair")
         menu.append(_("Excluir"), "win.delete")
+        menu.append(_("Renomear…"), "win.rename")
         menu.append(_("Comentário…"), "win.comment")
         menu.append(_("Propriedades"), "win.info")
         menu.append(_("Selecionar tudo"), "win.select-all")
@@ -947,6 +951,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "refresh": can_work,
             "select-all": can_work,
             "info": can_work and has_single_selection,
+            "rename": can_work
+            and has_single_selection
+            and archive is not None
+            and not self._nested
+            and backend.can_remove_from(archive, self._tools),
             # Sem arquivo aberto, "Adicionar" cria um novo; com arquivo aberto,
             # adiciona a ele (se o formato e as ferramentas permitirem).
             "add": not has_active_task
@@ -2308,6 +2317,87 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._progress.set_fraction(0.0)
         self._progress.set_text(_("Excluindo…"))
         self._status_message.set_text(_("Excluindo…"))
+        self._refresh_state()
+
+    def _rename_selected(self) -> None:
+        """``F2``: renomeia o item selecionado (pastas levam o conteúdo)."""
+        archive = self._archive
+        members = self._selected_members()
+        if archive is None or len(members) != 1 or self._nested:
+            return
+        if not backend.can_remove_from(archive, self._tools):
+            return
+        member = members[0]
+        current = member.rstrip("/").rsplit("/", 1)[-1]
+
+        entry = Gtk.Entry(text=current, activates_default=True, hexpand=True)
+        entry.update_property([Gtk.AccessibleProperty.LABEL], [_("Novo nome")])
+        dialog = Adw.AlertDialog(
+            heading=_("Renomear"),
+            body=_("Novo nome para “{name}”:").format(name=current),
+            extra_child=entry,
+        )
+        dialog.add_response("cancel", _("Cancelar"))
+        dialog.add_response("rename", _("Renomear"))
+        dialog.set_response_appearance("rename", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("rename")
+        dialog.set_close_response("cancel")
+
+        def on_changed(_entry: Gtk.Entry) -> None:
+            text = entry.get_text().strip()
+            dialog.set_response_enabled(
+                "rename", bool(text) and text != current and "/" not in text
+            )
+
+        entry.connect("changed", on_changed)
+        on_changed(entry)
+        dialog.connect(
+            "response",
+            lambda _d, response: (
+                self._start_rename(archive, member, entry.get_text())
+                if response == "rename"
+                else None
+            ),
+        )
+        dialog.present(self)
+        entry.grab_focus()  # o nome inteiro já vem selecionado
+
+    def _start_rename(self, archive: Path, member: str, new_name: str) -> None:
+        try:
+            backend.check_new_name(new_name)
+        except backend.ArchiveError as exc:
+            self._show_error(str(exc))
+            return
+        password = self._password_for(archive)
+        task = Task()
+        task.id = f"rename-{uuid.uuid4().hex[:8]}"
+        task.type = "rename"
+        task.status = "pending"
+        task.source = str(archive)
+        task.message = _("Renomeando {old} → {new}").format(
+            old=member.rstrip("/"), new=new_name.strip()
+        )
+        task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+
+        def worker(task: Task) -> None:
+            cancel = threading.Event()
+            task.set_cancel_event(cancel)
+            try:
+                backend.rename_in_archive(
+                    archive, member, new_name, password=password, cancel=cancel
+                )
+            except backend.ArchiveError as exc:
+                if isinstance(exc, backend.PasswordError):
+                    GLib.idle_add(self._forget_password, archive)
+                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+            else:
+                GLib.idle_add(self._task_queue.finish_task, task.id, None)
+                GLib.idle_add(self._after_delete, archive)
+
+        task._worker = worker
+        task.connect("notify::status", lambda t, _pspec: self._on_task_status_change(t, None))
+        self._task_queue.add_task(task)
+        self._status_message.set_text(_("Renomeando…"))
         self._refresh_state()
 
     def _after_delete(self, archive: Path) -> bool:

@@ -1443,10 +1443,18 @@ def remove_from_archive(
     _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
 
 
-def _refuse_rar_wildcards(archive: Path, names: Sequence[str], password: str | None) -> None:
+def _refuse_rar_wildcards(
+    archive: Path,
+    names: Sequence[str],
+    password: str | None,
+    *,
+    verb: str = "excluir",
+    entries: Sequence[Entry] | None = None,
+) -> None:
     """O ``rar`` sempre trata ``*`` e ``?`` como curinga, sem opção para
-    desligar: excluir ``a*b.txt`` apagaria também ``aXb.txt``. Recusa quando
-    um nome assim alcançaria outros itens além dos escolhidos."""
+    desligar: excluir (ou renomear) ``a*b.txt`` alcançaria também
+    ``aXb.txt``. Recusa quando um nome assim alcançaria outros itens além dos
+    escolhidos."""
     patterns = [name for name in names if "*" in name or "?" in name]
     if not patterns:
         return
@@ -1455,18 +1463,89 @@ def _refuse_rar_wildcards(archive: Path, names: Sequence[str], password: str | N
     def is_chosen(name: str) -> bool:
         return name in chosen or any(name.startswith(f"{c}/") for c in chosen)
 
-    others = [
-        e.name.rstrip("/")
-        for e in list_entries(archive, password=password)
-        if not is_chosen(e.name.rstrip("/"))
-    ]
+    if entries is None:
+        entries = list_entries(archive, password=password)
+    others = [e.name.rstrip("/") for e in entries if not is_chosen(e.name.rstrip("/"))]
     for pattern in patterns:
         hit = next((o for o in others if fnmatch.fnmatchcase(o, pattern)), None)
         if hit is not None:
             raise ArchiveError(
-                f"Não é possível excluir “{pattern}” de um RAR sem apagar também "
+                f"Não é possível {verb} “{pattern}” num RAR sem alcançar também "
                 f"“{hit}”: o rar trata * e ? como curinga."
             )
+
+
+def check_new_name(new_name: str) -> str:
+    """Valida o novo nome de um item (só o nome, sem pasta); devolve-o limpo."""
+    name = new_name.strip()
+    if not name or name in (".", ".."):
+        raise ArchiveError("Informe um nome.")
+    if any(ch in name for ch in "/\\\0"):
+        raise ArchiveError("O nome não pode conter “/” ou “\\”.")
+    return name
+
+
+def rename_in_archive(
+    archive: str | os.PathLike[str],
+    member: str,
+    new_name: str,
+    *,
+    password: str | None = None,
+    on_progress: ProgressCallback | None = None,
+    cancel: threading.Event | None = None,
+) -> str:
+    """Renomeia um item (``F2`` do WinRAR), na mesma pasta; devolve o novo
+    caminho interno. Pastas levam o conteúdo junto.
+
+    RAR usa ``rar rn``; ZIP, 7z e tar usam ``7z rn -spd``. Os binários
+    aceitariam sem reclamar um nome que já existe (ficariam dois itens
+    iguais), por isso o nome é conferido antes.
+    """
+    src = Path(archive).expanduser()
+    if not src.is_file():
+        raise ArchiveError(f"Arquivo não encontrado: {src}")
+    old = member.replace("\\", "/").rstrip("/")
+    if not old:
+        raise ArchiveError("Nenhum item especificado para renomear.")
+    name = check_new_name(new_name)
+    folder, _sep, _base = old.rpartition("/")
+    new = f"{folder}/{name}" if folder else name
+    if new == old:
+        return new
+
+    tools = detect_tools()
+    rar = is_rar(src) or src.suffix.lower() == ".rar"
+    if not can_remove_from(src, tools):
+        if rar and not tools.rar:
+            raise ArchiveError("O binário 'rar' não está instalado.")
+        if not rar and not tools.sevenzip:
+            raise ArchiveError("O binário '7z' não está instalado.")
+        raise ArchiveError("Este formato não permite renomear itens (só ZIP, 7z, tar e RAR).")
+
+    entries = with_implied_dirs(list_entries(src, password=password))
+    names = {e.name.rstrip("/") for e in entries}
+    if old not in names:
+        raise ArchiveError(f"“{old}” não está no arquivo.")
+    taken = new in names or any(n.startswith(f"{new}/") for n in names)
+    # Só mudar maiúsculas/minúsculas do próprio item não é conflito.
+    if taken and new.lower() != old.lower():
+        raise ArchiveError(f"Já existe um item chamado “{name}” nesta pasta.")
+
+    if rar:
+        assert tools.rar is not None
+        if "*" in name or "?" in name:
+            raise ArchiveError(
+                "Num RAR, o novo nome não pode ter * ou ? (o rar os trata como curinga)."
+            )
+        _refuse_rar_wildcards(src, [old], password, verb="renomear", entries=entries)
+        secret, stdin_text = _write_password(password)
+        cmd = [tools.rar, "rn", NO_FILE_LISTS, *(secret or ["-p-"]), "--", str(src), old, new]
+    else:
+        assert tools.sevenzip is not None
+        secret, stdin_text = _read_password(password)
+        cmd = [tools.sevenzip, "rn", "-y", "-spd", *secret, "--", str(src), old, new]
+    _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
+    return new
 
 
 def create_sfx(

@@ -7,6 +7,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Renomear dentro do arquivo (`F2`)** em RAR, ZIP, 7z e tar: pastas levam o
+  conteúdo junto, e um nome que já existe na pasta é recusado.
 - **Excluir (`Del`) em ZIP, 7z e tar**, não só em RAR. Também funciona em
   arquivos com nomes protegidos por senha.
 - **Arquivos protegidos por senha**: o Arkivo pede a senha ao abrir um arquivo

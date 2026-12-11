@@ -67,6 +67,7 @@ _(captura de tela do assistente de instalação)_
 | Testar | `Alt+T` |
 | Ver | `Alt+V` |
 | Excluir | `Del` |
+| Renomear | `F2` |
 | Localizar | `Ctrl+F` |
 | Assistente | `F1` |
 | Abrir | `Ctrl+O` |
@@ -87,7 +88,7 @@ _(captura de tela do assistente de instalação)_
 RAR (abrir, criar, listar, extrair, reparar), ZIP, 7z, tar, gzip, bzip2, xz.
 A criação de RAR requer o binário `rar` no sistema (trialware, não redistribuído).
 
-**Adicionar** (`Alt+A`) e **Excluir** (`Del`) alteram o arquivo aberto em RAR
+**Adicionar** (`Alt+A`), **Excluir** (`Del`) e **Renomear** (`F2`) alteram o arquivo aberto em RAR
 (com o `rar`), ZIP, 7z e tar sem compressão (com o `7z`). Tar comprimido
 (`.tar.gz` etc.) e formatos só de leitura não podem ser alterados: crie um
 novo arquivo. Ao excluir o último item, o `rar` apaga o próprio arquivo e o

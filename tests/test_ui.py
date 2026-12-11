@@ -583,6 +583,37 @@ class WindowSmokeTest(unittest.TestCase):
         }
         self.assertEqual(shown, {"outra"})
 
+    def test_rename_with_f2(self) -> None:
+        """F16-9: F2 renomeia; a lista mostra o novo nome."""
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        self._load_samples()
+        self._select_names("pasta", "raiz.txt")
+        self.window._refresh_state()
+        self.assertFalse(self._enabled("rename")["rename"])  # só um item por vez
+        self._select_names("raiz.txt")
+        self.window._refresh_state()
+        self.assertTrue(self._enabled("rename")["rename"])
+        self.assertIn("F2", self.app.get_accels_for_action("win.rename"))
+        self.window._start_rename(self.window._archive, "raiz.txt", "inicio.txt")
+        self._wait_queue()
+        shown = {
+            self.window._selection.get_item(i).name
+            for i in range(self.window._selection.get_n_items())
+        }
+        self.assertEqual(shown, {"inicio.txt", "pasta", "outra"})
+
+    def test_rename_to_existing_name_reports_error(self) -> None:
+        if not backend.detect_tools().sevenzip:
+            self.skipTest("binário '7z' ausente")
+        archive = self._load_samples()
+        before = archive.read_bytes()
+        self.window._start_rename(archive, "raiz.txt", "pasta")
+        self._wait_queue()
+        task = self.window._task_queue.get_tasks()[-1]
+        self.assertEqual(task.status, "error")
+        self.assertEqual(archive.read_bytes(), before)
+
     def test_delete_disabled_for_read_only_formats(self) -> None:
         archive = self.tmp / "a.tar.gz"
         backend.create_archive(archive, [self._load_samples()], fmt="tar.gz")

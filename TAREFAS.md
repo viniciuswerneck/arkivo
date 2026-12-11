@@ -37,8 +37,8 @@ Regras:
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **8** |
-| **Total** | | **105** | **87 (83%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **9** |
+| **Total** | | **105** | **88 (84%)** |
 
 ---
 
@@ -514,8 +514,19 @@ Regras:
     existem no caminho dos itens (ZIPs sem entrada de pasta) não apareciam
     na janela — `with_implied_dirs`; (4) ao excluir o último item, o `rar`
     apaga o arquivo e a janela agora o fecha em vez de dar erro ao recarregar.
-- [ ] **F16-9** Renomear dentro do arquivo (`F2`)
+- [x] **F16-9** Renomear dentro do arquivo (`F2`)
   - Aceite: RAR via `rar rn`, ZIP/7z via `7z rn`; a lista reflete o novo nome
+  - ✅ `backend.rename_in_archive` (mesma pasta; pastas levam o conteúdo,
+    inclusive as implícitas) com `rar rn` e `7z rn -spd` (também tar), senha
+    pela entrada padrão. Os binários aceitam um nome que já existe e deixam
+    dois itens iguais: o nome é conferido antes e recusado. No RAR, nome com
+    `*`/`?` que alcançaria outros itens (o `rar rn` renomeou `a*b.txt` e
+    `aXb.txt` para o mesmo nome) é recusado, e o novo nome não pode tê-los.
+    Ação "Renomear…" (F2) no menu Comandos e no menu de contexto, com um item
+    selecionado, fora de arquivo aninhado; diálogo com o nome atual
+    selecionado e o botão só ativo quando o nome muda. A seleção só do nome
+    sem extensão ficou de fora: o diálogo reseleciona tudo ao receber o foco
+    e não foi possível verificar uma correção sem sessão gráfica.
 - [ ] **F16-10** Informações do arquivo compactado (`Alt+I`)
   - Aceite: mostra formato/versão, sólido, registro de recuperação, bloqueio,
     nº de arquivos, tamanho total e taxa — do arquivo, não só do item
@@ -582,3 +593,4 @@ Regras:
 | 2026-12-11 | — | **F11-9**: CLI valida opções (uso + código 2), processa todos os arquivos um por vez e funciona com o Arkivo já aberto; Nautilus manda a seleção numa chamada só. 224 testes. |
 | 2026-12-11 | — | **F11-4**: a extensão do Nautilus avisa (logging, `NAUTILUS_PYTHON_DEBUG`) quando fica inerte ou não acha/inicia o Arkivo. **Fase 11 concluída.** 229 testes. |
 | 2026-12-11 | — | **F16-8**: `Del` em ZIP/7z/tar; nomes com curinga não apagam itens vizinhos; 7z com nomes cifrados aceita vários itens e acréscimos; pastas implícitas aparecem na janela. 243 testes. |
+| 2026-12-11 | — | **F16-9**: `F2` renomeia em RAR/ZIP/7z/tar; nomes repetidos e curingas no RAR são recusados. 252 testes. |

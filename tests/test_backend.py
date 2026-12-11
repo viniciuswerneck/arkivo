@@ -941,8 +941,11 @@ class ImpliedDirsTest(unittest.TestCase):
         self.assertEqual([e.name for e in backend.list_entries(archive)], ["raiz.txt"])
 
 
-class RemoveFromArchiveTest(unittest.TestCase):
-    """F16-8: ``Del`` também em ZIP, 7z e tar (``7z d``), sem curingas."""
+class _SampleArchives:
+    """Origens com pasta, subpasta e nomes com curinga (F16-8/F16-9)."""
+
+    tmp: Path
+    sources: list[Path]
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
@@ -963,6 +966,10 @@ class RemoveFromArchiveTest(unittest.TestCase):
         target = self.tmp / f"t.{fmt}"
         backend.create_archive(target, self.sources, fmt=fmt, **kwargs)
         return target
+
+
+class RemoveFromArchiveTest(_SampleArchives, unittest.TestCase):
+    """F16-8: ``Del`` também em ZIP, 7z e tar (``7z d``), sem curingas."""
 
     def test_can_remove_from(self) -> None:
         tools = backend.Toolset(unrar=None, rar=None, sevenzip="7z")
@@ -1051,6 +1058,91 @@ class RemoveFromArchiveTest(unittest.TestCase):
             backend.remove_from_archive(archive, ["raiz.txt"])
         backend.remove_from_archive(archive, ["raiz.txt"], password="abc")
         self.assertNotIn("raiz.txt", self._names(archive, "abc"))
+
+
+class RenameTest(_SampleArchives, unittest.TestCase):
+    """F16-9: ``F2`` renomeia na mesma pasta (``rar rn`` / ``7z rn -spd``)."""
+
+    def test_check_new_name(self) -> None:
+        self.assertEqual(backend.check_new_name("  novo.txt "), "novo.txt")
+        for bad in ("", "  ", ".", "..", "a/b", "a\\b", "a\0b"):
+            with self.subTest(bad=bad), self.assertRaises(backend.ArchiveError):
+                backend.check_new_name(bad)
+
+    def test_sevenzip_command(self) -> None:
+        archive = self.tmp / "a.zip"
+        archive.write_bytes(b"PK\x05\x06" + b"\0" * 18)
+        tools = backend.Toolset(unrar=None, rar=None, sevenzip="7z")
+        listing = [backend.Entry(name="pasta/a*b.txt", size=1, is_dir=False)]
+        with (
+            unittest.mock.patch.object(backend, "detect_tools", return_value=tools),
+            unittest.mock.patch.object(backend, "list_entries", return_value=listing),
+            unittest.mock.patch.object(backend, "_run") as run,
+        ):
+            new = backend.rename_in_archive(archive, "pasta/a*b.txt", "c.txt", password="pw")
+        self.assertEqual(new, "pasta/c.txt")
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[:4], ["7z", "rn", "-y", "-spd"])
+        self.assertEqual(cmd[cmd.index("--") + 2 :], ["pasta/a*b.txt", "pasta/c.txt"])
+        self.assertFalse(any("pw" in part for part in cmd))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_rename_file_and_folder_in_zip_7z_and_tar(self) -> None:
+        for fmt in ("zip", "7z", "tar"):
+            with self.subTest(fmt):
+                archive = self._made(fmt)
+                backend.rename_in_archive(archive, "pasta/", "nova")
+                backend.rename_in_archive(archive, "nova/a.txt", "b.txt")
+                names = self._names(archive)
+                self.assertTrue({"nova", "nova/b.txt", "nova/sub/s.txt"} <= names, names)
+                self.assertFalse(any(n.startswith("pasta") for n in names), names)
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_existing_name_is_refused(self) -> None:
+        archive = self._made("zip")
+        before = archive.read_bytes()
+        for target in ("aXb.txt", "pasta"):
+            with self.subTest(target), self.assertRaises(backend.ArchiveError) as ctx:
+                backend.rename_in_archive(archive, "raiz.txt", target)
+            self.assertIn("Já existe", str(ctx.exception))
+        self.assertEqual(archive.read_bytes(), before)
+        with self.assertRaises(backend.ArchiveError):
+            backend.rename_in_archive(archive, "nada.txt", "x.txt")
+        # Mudar só maiúsculas/minúsculas do próprio item é permitido.
+        backend.rename_in_archive(archive, "raiz.txt", "RAIZ.txt")
+        self.assertIn("RAIZ.txt", self._names(archive))
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_implied_folder(self) -> None:
+        archive = self.tmp / "n.zip"
+        with zipfile.ZipFile(archive, "w") as zf:
+            for name in ("raiz.txt", "pasta/a.txt", "pasta/sub/b.txt"):
+                zf.writestr(name, "x")
+        backend.rename_in_archive(archive, "pasta", "nova")
+        self.assertEqual(
+            sorted(e.name for e in backend.list_entries(archive)),
+            ["nova/a.txt", "nova/sub/b.txt", "raiz.txt"],
+        )
+
+    @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
+    def test_7z_with_encrypted_names(self) -> None:
+        archive = self._made("7z", password="abc", encrypt_names=True)
+        with self.assertRaises(backend.PasswordError):
+            backend.rename_in_archive(archive, "raiz.txt", "x.txt")
+        backend.rename_in_archive(archive, "raiz.txt", "x.txt", password="abc")
+        self.assertIn("x.txt", self._names(archive, "abc"))
+
+    @unittest.skipUnless(backend.detect_tools().rar, "binário 'rar' ausente")
+    def test_rar_rename_and_wildcards(self) -> None:
+        archive = self._made("rar", password="abc", encrypt_names=True)
+        backend.rename_in_archive(archive, "pasta", "nova", password="abc")
+        self.assertIn("nova/sub/s.txt", self._names(archive, "abc"))
+        # "a*b.txt" alcançaria "aXb.txt": recusado, nada muda.
+        with self.assertRaises(backend.ArchiveError):
+            backend.rename_in_archive(archive, "a*b.txt", "z.txt", password="abc")
+        with self.assertRaises(backend.ArchiveError):
+            backend.rename_in_archive(archive, "raiz.txt", "r*.txt", password="abc")
+        self.assertTrue({"a*b.txt", "aXb.txt", "raiz.txt"} <= self._names(archive, "abc"))
 
 
 @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
