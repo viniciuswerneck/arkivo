@@ -412,6 +412,8 @@ ENGLISH = {
     "Os volumes de recuperação precisam estar na mesma pasta do arquivo: {names}": "Recovery volumes must be in the same folder as the archive: {names}",
     "Módulo SFX não encontrado: {module}. Ele vem no pacote do rar (rarlinux), junto do binário; deixe-o na mesma pasta do rar.": "SFX module not found: {module}. It ships in the rar package (rarlinux), next to the binary; keep it in the same folder as rar.",
     "Volumes de recuperação (.rev) — opcional; precisam estar na mesma pasta do arquivo. Com eles, os volumes que faltam são reconstruídos.": "Recovery volumes (.rev) — optional; they must be in the same folder as the archive. With them, missing volumes are rebuilt.",
+    "O 7z instalado não descomprime este arquivo (no Debian e no Ubuntu ele vem sem o decodificador de RAR). Instale o pacote 'unrar' e tente de novo.": "The installed 7z cannot decompress this archive (on Debian and Ubuntu it ships without the RAR decoder). Install the 'unrar' package and try again.",
+    "Instale 'rar', 'unrar' ou '7z' para ler comentários.": "Install 'rar', 'unrar' or '7z' to read comments.",
 }
 
 _QUOTED = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*$')

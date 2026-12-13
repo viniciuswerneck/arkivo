@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 15 | **14** |
+| 11 | Robustez do núcleo (P0) | 15 | **15** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
 | 13 | Testes e CI (P1) | 7 | **7** ✅ |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **107** | **105 (98%)** |
+| **Total** | | **107** | **106 (99%)** |
 
 ---
 
@@ -360,7 +360,7 @@ Regras:
     barra final; o `rar d` também (com `pasta/` ele apagava todos os itens e o
     próprio `.rar`). Coberto por `FolderMemberSlashTest` e
     `test_folder_member_with_trailing_slash`.
-- [ ] **F11-15** Funcionar com o `unrar-free` (Debian/Ubuntu)
+- [x] **F11-15** Funcionar com o `unrar-free` (Debian/Ubuntu)
   - Aceite: com só `unrar-free` + `7z`, os testes de `tests/fixtures/rar`
     passam ou a interface explica o que instalar; o comentário de um RAR é
     lido também pelo `7z`
@@ -369,6 +369,15 @@ Regras:
     `7z`, mas o `7z` do Ubuntu não decifra RAR ("Unsupported Method") e
     `get_comment` só usa `rar`/`unrar`. Hoje: senha dá erro genérico e o
     comentário vem vazio.
+  - Pior que o previsto: com RAR5 comprimido, o `unrar-free` pula tudo e
+    sai com código 0 — "extraía" sem gravar nada. Feito: `detect_tools`
+    reconhece o `unrar-free` pelo destino do link (sem executá-lo) e o põe
+    de lado (`Toolset.unrar_free`); o "Unsupported Method" do `7z` vira
+    "instale o pacote 'unrar'"; o comentário é lido também pelo `7z`
+    (`7z l -slt`). Cobertos por `UnrarFreeTest`, `SevenZipOnlyTest` e
+    `SevenZipCommentParserTest`; no cenário só `unrar-free` + `7z`, os
+    testes de `tests/fixtures/rar` passam (o de senha é pulado e o caso é
+    conferido pela mensagem).
 
 ---
 
@@ -777,3 +786,4 @@ Regras:
 | 2026-12-13 | — | **F13-5**: teste de mutação do instalador — cinco defeitos plantados, todos pegos. 335 testes. |
 | 2026-12-13 | — | **F13-7**: RAR de teste em `tests/fixtures/rar`, `unrar` oficial no CI e falha se forem pulados; senha errada do `unrar` 7.x reconhecida. Nova **F11-15** (`unrar-free`). 343 testes. |
 | 2026-12-13 | — | **F13-6**: `.deb` instalado e aberto em `ubuntu:24.04`, `install.sh --no-prompt` em HOME limpo, manifesto Flatpak validado; gatilho de push corrigido para `master`. Fase 13 concluída. 350 testes. |
+| 2026-12-13 | — | **F11-15**: `unrar-free` posto de lado (extraía RAR5 \"com sucesso\" sem gravar nada); 7z sem decodificador RAR explica o que instalar; comentário lido pelo 7z. 357 testes. |

@@ -132,6 +132,11 @@ cd arkivo
 | **rar** | 7.x | Criar `.rar` | Baixar de [rarlab.com](https://rarlab.com) | Idem | Idem |
 
 > **Nota:** No Ubuntu 24.04+, GTK4, libadwaita e PyGObject já vêm pré-instalados.
+>
+> **RAR no Debian/Ubuntu:** instale o pacote `unrar` (multiverse/non-free).
+> O `unrar-free` não lê o formato RAR atual, e o `7z` dessas distribuições
+> lista RAR mas não o descomprime; o Arkivo ignora o `unrar-free` e, sem o
+> `unrar`, avisa o que instalar ao extrair.
 
 ---
 

@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from arkivo import backend
 
@@ -33,8 +34,8 @@ _REQUIRED = os.environ.get("ARKIVO_REQUIRE_RAR_READ") == "1"
 class RarFixtureTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        if not _CAN_READ:
-            raise AssertionError("ARKIVO_REQUIRE_RAR_READ=1, mas não há 'unrar' nem '7z'")
+        if _REQUIRED and not _TOOLS.unrar:
+            raise AssertionError("ARKIVO_REQUIRE_RAR_READ=1, mas não há 'unrar' (o oficial)")
 
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
@@ -61,6 +62,9 @@ class RarFixtureTest(unittest.TestCase):
         self.assertEqual(comment.strip(), "Comentário de teste")
 
     def test_password(self) -> None:
+        if not _TOOLS.unrar:
+            # O 7z do Debian/Ubuntu não decifra RAR: ver SevenZipOnlyTest.
+            self.skipTest("sem 'unrar' oficial")
         archive = FIXTURES / "senha.rar"
         with self.assertRaises(backend.PasswordError):
             backend.extract(archive, self.tmp / "errada", password="errada")
@@ -105,6 +109,80 @@ class PasswordMessageTest(unittest.TestCase):
             with self.subTest(text):
                 self.assertIsInstance(backend._failure(text, "x"), backend.PasswordError)
         self.assertNotIsInstance(backend._failure("CRC failed", "x"), backend.PasswordError)
+
+
+class UnrarFreeTest(unittest.TestCase):
+    """F11-15: o ``unrar-free`` não lê RAR5 e "extraía" sem gravar nada."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(backend.detect_tools, refresh=True)
+
+    def _fake_bin(self, target_name: str) -> Path:
+        real = self.tmp / target_name
+        real.write_text("#!/bin/sh\nexit 0\n")
+        real.chmod(0o755)
+        (self.tmp / "unrar").symlink_to(real)  # como o alternatives do Debian
+        return self.tmp / "unrar"
+
+    def test_unrar_free_is_set_aside(self) -> None:
+        self._fake_bin("unrar-free")
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp)}):
+            tools = backend.detect_tools(refresh=True)
+        self.assertIsNone(tools.unrar)
+        self.assertEqual(tools.unrar_free, str(self.tmp / "unrar"))
+
+    def test_real_unrar_behind_a_link_is_kept(self) -> None:
+        self._fake_bin("unrar-nonfree")
+        with mock.patch.dict(os.environ, {"PATH": str(self.tmp)}):
+            tools = backend.detect_tools(refresh=True)
+        self.assertEqual(tools.unrar, str(self.tmp / "unrar"))
+        self.assertIsNone(tools.unrar_free)
+
+    def test_missing_rar_decoder_says_what_to_install(self) -> None:
+        error = backend._failure("ERROR: Unsupported Method : leia-me.txt", "x")
+        self.assertNotIsInstance(error, backend.PasswordError)
+        self.assertIn("'unrar'", str(error))
+
+
+@unittest.skipUnless(_TOOLS.sevenzip, "binário '7z' ausente")
+class SevenZipOnlyTest(unittest.TestCase):
+    """Só com o ``7z`` (caso do Debian com ``unrar-free`` posto de lado)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        only = backend.Toolset(unrar=None, rar=None, sevenzip=_TOOLS.sevenzip)
+        patch = mock.patch.object(backend, "detect_tools", return_value=only)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_comment_is_read_by_7z(self) -> None:
+        comment = backend.get_comment(FIXTURES / "simples.rar")
+        self.assertEqual(comment.strip(), "Comentário de teste")
+
+    def test_list_works(self) -> None:
+        names = {e.name for e in backend.list_entries(FIXTURES / "simples.rar")}
+        self.assertEqual(names, {"leia-me.txt", "pasta", "pasta/dentro.txt"})
+
+    def test_encrypted_extract_works_or_explains(self) -> None:
+        try:
+            backend.extract(FIXTURES / "senha.rar", self.tmp, password=PASSWORD)
+        except backend.ArchiveError as exc:  # 7z sem o decodificador de RAR
+            self.assertIn("'unrar'", str(exc))
+        else:
+            self.assertTrue((self.tmp / "leia-me.txt").is_file())
+
+
+class SevenZipCommentParserTest(unittest.TestCase):
+    def test_parse(self) -> None:
+        parse = backend._parse_sevenzip_comment
+        header = "--\nPath = a.rar\nType = Rar5\n"
+        self.assertEqual(parse(header + "\n----------\nPath = x\n"), "")
+        self.assertEqual(parse(header + "Comment = curto\n"), "curto")
+        body = "Comment = \n{\nlinha 1\n\nlinha 3\n}\n\n----------\nComment = item\n"
+        self.assertEqual(parse(header + body), "linha 1\n\nlinha 3")
 
 
 if __name__ == "__main__":

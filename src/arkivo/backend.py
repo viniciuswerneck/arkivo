@@ -145,6 +145,15 @@ def _failure(text: str, default: str) -> ArchiveError:
     """Erro de um binário externo, com :class:`PasswordError` quando for senha."""
     if _PASSWORD_RE.search(text):
         return PasswordError(text.strip().splitlines()[-1] if text.strip() else "")
+    if "unsupported method" in text.lower():
+        # 7z do Debian/Ubuntu: lista RAR, mas não traz o decodificador.
+        return ArchiveError(
+            _(
+                "O 7z instalado não descomprime este arquivo (no Debian e no Ubuntu "
+                "ele vem sem o decodificador de RAR). Instale o pacote 'unrar' e "
+                "tente de novo."
+            )
+        )
     if "locked archive" in text.lower():
         return ArchiveError(
             _(
@@ -226,6 +235,8 @@ class Toolset:
     unrar: str | None
     rar: str | None
     sevenzip: str | None
+    # ``unrar-free`` achado no lugar do ``unrar`` e posto de lado (F11-15).
+    unrar_free: str | None = None
 
     @property
     def can_extract(self) -> bool:
@@ -254,12 +265,26 @@ def detect_tools(*, refresh: bool = False) -> Toolset:
     global _tools
     with _tools_lock:
         if _tools is None or refresh:
+            unrar = shutil.which(UNRAR)
+            unrar_free = unrar if unrar and _is_unrar_free(unrar) else None
             _tools = Toolset(
-                unrar=shutil.which(UNRAR),
+                unrar=None if unrar_free else unrar,
                 rar=shutil.which(RAR),
                 sevenzip=shutil.which(SEVENZIP),
+                unrar_free=unrar_free,
             )
         return _tools
+
+
+def _is_unrar_free(path: str) -> bool:
+    """O ``unrar`` é, na verdade, o ``unrar-free`` (Debian/Ubuntu)?
+
+    O ``unrar-free`` não lê RAR5, o formato do ``rar`` desde 2013: pula cada
+    item ("Skipping") e ainda sai com código 0 — extrair "dava certo" sem
+    gravar nada. No Debian ``/usr/bin/unrar`` é um link (alternatives) para
+    ``unrar-free``; seguir o link basta, sem executar nada.
+    """
+    return Path(path).resolve().name.startswith("unrar-free")
 
 
 def list_entries(archive: str | os.PathLike[str], password: str | None = None) -> list[Entry]:
@@ -1508,7 +1533,35 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
             raise ArchiveError(_last_error(proc) or _("Não foi possível ler o comentário."))
         return _parse_comment(proc.stdout)
 
-    raise ArchiveError(_("Instale 'rar' ou 'unrar' para ler comentários."))
+    if tools.sevenzip:
+        cmd = [tools.sevenzip, "l", "-slt", "-p-", "--", str(src)]
+        proc = _capture(cmd)
+        if proc.returncode != 0:
+            raise ArchiveError(_last_error(proc) or _("Não foi possível ler o comentário."))
+        return _parse_sevenzip_comment(proc.stdout)
+
+    raise ArchiveError(_("Instale 'rar', 'unrar' ou '7z' para ler comentários."))
+
+
+def _parse_sevenzip_comment(output: str) -> str:
+    """Comentário da saída de ``7z l -slt``: o bloco entre chaves após ``Comment =``.
+
+    Só o cabeçalho do arquivo (antes da linha de traços que abre a lista de
+    itens) é considerado.
+    """
+    header = output.split("\n----------\n", 1)[0]
+    lines = header.splitlines()
+    for index, line in enumerate(lines):
+        if line.startswith("Comment ="):
+            value = line[len("Comment =") :].strip()
+            if value != "" or index + 1 >= len(lines) or lines[index + 1] != "{":
+                return value
+            body = lines[index + 2 :]
+            for end in range(len(body) - 1, -1, -1):
+                if body[end] == "}":
+                    return "\n".join(body[:end]).strip("\n")
+            return "\n".join(body).strip("\n")
+    return ""
 
 
 def _parse_comment(output: str) -> str:

@@ -45,6 +45,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   permite excluir...) agora seguem o idioma do sistema.
 - **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
   importado a função de tradução.
+- **Com o `unrar-free` (Debian/Ubuntu), extrair um RAR atual "dava certo"
+  sem gravar nada**: ele não lê RAR5, pula os itens e sai sem erro. Agora o
+  Arkivo o ignora e usa o `7z`; quando o `7z` da distribuição não consegue
+  descomprimir RAR, a mensagem diz para instalar o pacote `unrar`. O
+  comentário de um RAR também passa a ser lido pelo `7z`.
 - **Senha errada ao extrair um RAR dava erro genérico** ("Extracting from …")
   com o `unrar` 7.x, que mudou a mensagem; agora o Arkivo pede a senha de novo.
 - **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
