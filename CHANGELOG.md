@@ -5,17 +5,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
-### Alterado
+## [1.3.0] — 2026-12-13
 
-- O CI mede a cobertura dos testes e falha abaixo de 70%.
-- O CI testa a leitura de RAR com o `unrar` oficial e arquivos de teste
-  prontos, sem precisar (nem redistribuir) o `rar`.
-- O CI instala o `.deb` num Ubuntu 24.04 limpo e abre o app, roda o
-  `install.sh --no-prompt` num HOME vazio e valida o manifesto Flatpak.
-- Os testes do instalador são conferidos por mutação: defeitos plantados numa
-  cópia do `install.sh` precisam ser pegos.
-- Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
-  cada operação. Instalou um deles com o Arkivo aberto? `F5` procura de novo.
+Versão de paridade com o WinRAR, de robustez do núcleo e de qualidade
+(Fases 11, 12, 13 e 16).
 
 ### Adicionado
 
@@ -28,51 +21,6 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   clique entra numa pasta, abre um arquivo compactado ou abre os demais no
   aplicativo padrão; `Backspace` sobe; `Alt+A` compacta os itens
   selecionados. Ao fechar um arquivo, a lista volta para a pasta dele.
-
-### Corrigido
-
-- **Histórico de tarefas corrompido impedia o app de abrir** (por exemplo,
-  uma lista com itens que não são tarefas). Itens inválidos agora são
-  ignorados, e o histórico é gravado de forma atômica.
-- **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o
-  nome da coluna, e o GTK os deixava desativados). Agora mostram e escondem
-  as colunas, e a escolha é lembrada.
-- **Preferências com chaves estáveis**: as colunas eram guardadas pelo título
-  em português; o arquivo de configuração passa à versão 2, e o da versão
-  anterior é convertido sozinho, sem perder as escolhas.
-- **Mensagens de erro em português com o sistema em inglês**: os erros do
-  motor (arquivo não encontrado, arquivo bloqueado, senha, formato que não
-  permite excluir...) agora seguem o idioma do sistema.
-- **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
-  importado a função de tradução.
-- **Com o `unrar-free` (Debian/Ubuntu), extrair um RAR atual "dava certo"
-  sem gravar nada**: ele não lê RAR5, pula os itens e sai sem erro. Agora o
-  Arkivo o ignora e usa o `7z`; quando o `7z` da distribuição não consegue
-  descomprimir RAR, a mensagem diz para instalar o pacote `unrar`. O
-  comentário de um RAR também passa a ser lido pelo `7z`.
-- **Senha errada ao extrair um RAR dava erro genérico** ("Extracting from …")
-  com o `unrar` 7.x, que mudou a mensagem; agora o Arkivo pede a senha de novo.
-- **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
-  fechava ao clicar e o trabalho seguia escondido, sem progresso nem erro.
-  Agora a operação aparece no painel de tarefas, o erro abre um diálogo e o
-  sucesso aparece num aviso.
-- **Reparar com volumes de recuperação (.rev) não reparava nada**: os `.rev`
-  eram passados como se fossem o arquivo. Agora os volumes que faltam ou
-  estão danificados são reconstruídos (`rar rc`); os `.rev` precisam estar
-  na pasta do arquivo.
-- **O arquivo reparado ia parar na pasta de onde o Arkivo foi aberto**; agora
-  fica ao lado do original (`rebuilt.<nome>`), e o aviso diz o nome.
-- **Gerar SFX falhava com mensagem do `rar` em inglês** quando o `rar` foi
-  instalado sem o `default.sfx` ao lado (o `rar` só o procura em `/etc`,
-  `/usr/lib`…). Agora o módulo é procurado também na pasta do `rar`, e a
-  falta dele é explicada.
-
-## [1.3.0] — 2026-12-13
-
-Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).
-
-### Adicionado
-
 - **Proteger (`Alt+P`), Bloquear (`Alt+L`) e Converter (`Alt+Q`)**, como no
   WinRAR. Proteger acrescenta registro de recuperação a um RAR; Bloquear
   impede alterações (pede confirmação e mantém o registro de recuperação);
@@ -124,8 +72,55 @@ Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).
   Funciona em RAR (exige `rar`), ZIP e 7z. Sem arquivo aberto, soltar itens
   que não são um arquivo compactado abre "Novo arquivo" já com eles.
 
+### Alterado
+
+- O CI mede a cobertura dos testes e falha abaixo de 70%.
+- O CI testa a leitura de RAR com o `unrar` oficial e arquivos de teste
+  prontos, sem precisar (nem redistribuir) o `rar`.
+- O CI instala o `.deb` num Ubuntu 24.04 limpo e abre o app, roda o
+  `install.sh --no-prompt` num HOME vazio e valida o manifesto Flatpak.
+- Os testes do instalador são conferidos por mutação: defeitos plantados numa
+  cópia do `install.sh` precisam ser pegos.
+- Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
+  cada operação. Instalou um deles com o Arkivo aberto? `F5` procura de novo.
+
 ### Corrigido
 
+- **Histórico de tarefas corrompido impedia o app de abrir** (por exemplo,
+  uma lista com itens que não são tarefas). Itens inválidos agora são
+  ignorados, e o histórico é gravado de forma atômica.
+- **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o
+  nome da coluna, e o GTK os deixava desativados). Agora mostram e escondem
+  as colunas, e a escolha é lembrada.
+- **Preferências com chaves estáveis**: as colunas eram guardadas pelo título
+  em português; o arquivo de configuração passa à versão 2, e o da versão
+  anterior é convertido sozinho, sem perder as escolhas.
+- **Mensagens de erro em português com o sistema em inglês**: os erros do
+  motor (arquivo não encontrado, arquivo bloqueado, senha, formato que não
+  permite excluir...) agora seguem o idioma do sistema.
+- **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
+  importado a função de tradução.
+- **Com o `unrar-free` (Debian/Ubuntu), extrair um RAR atual "dava certo"
+  sem gravar nada**: ele não lê RAR5, pula os itens e sai sem erro. Agora o
+  Arkivo o ignora e usa o `7z`; quando o `7z` da distribuição não consegue
+  descomprimir RAR, a mensagem diz para instalar o pacote `unrar`. O
+  comentário de um RAR também passa a ser lido pelo `7z`.
+- **Senha errada ao extrair um RAR dava erro genérico** ("Extracting from …")
+  com o `unrar` 7.x, que mudou a mensagem; agora o Arkivo pede a senha de novo.
+- **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
+  fechava ao clicar e o trabalho seguia escondido, sem progresso nem erro.
+  Agora a operação aparece no painel de tarefas, o erro abre um diálogo e o
+  sucesso aparece num aviso.
+- **Reparar com volumes de recuperação (.rev) não reparava nada**: os `.rev`
+  eram passados como se fossem o arquivo. Agora os volumes que faltam ou
+  estão danificados são reconstruídos (`rar rc`); os `.rev` precisam estar
+  na pasta do arquivo.
+- **O arquivo reparado ia parar na pasta de onde o Arkivo foi aberto**; agora
+  fica ao lado do original (`rebuilt.<nome>`), e o aviso diz o nome.
+- **Gerar SFX falhava com mensagem do `rar` em inglês** quando o `rar` foi
+  instalado sem o `default.sfx` ao lado (o `rar` só o procura em `/etc`,
+  `/usr/lib`…). Agora o módulo é procurado também na pasta do `rar`, e a
+  falta dele é explicada.
 - **Configuração corrompida impedia o app de abrir**: um `config.json` com
   tipos errados (por exemplo `"window_width": "abc"`, ou uma lista no lugar
   do objeto) derrubava a janela na inicialização, sem mensagem. Agora cada
@@ -193,7 +188,7 @@ Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).
   (`Alt+V`), Localizar (`Ctrl+F`), "Ícones grandes" e "Coluna: …" ficavam
   cinza em qualquer situação, e selecionar uma linha não habilitava Ver,
   Excluir nem Propriedades. Os estados agora seguem o arquivo aberto e a
-  seleção. Por enquanto, Adicionar abre "Novo arquivo".
+  seleção.
 - **Comentário de arquivo RAR não funcionava.** Salvar falhava sempre
   (`rar c -z@<arquivo>` procurava um arquivo com `@` no nome) e ler devolvia
   vazio (o parser não reconhecia "Archive comment:"). Agora a gravação usa

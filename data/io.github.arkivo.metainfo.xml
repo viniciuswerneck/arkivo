@@ -52,6 +52,10 @@
         operações longas podem ser canceladas de verdade; vários arquivos
         podem ser extraídos pela linha de comando. A interface em inglês está
         completa.</p>
+        <p>Novidades: Preferências (ícones, colunas, idioma), modo navegador de
+        pastas quando nenhum arquivo está aberto, e Reparar, Comentário e
+        Gerar SFX mostrando o resultado. Com o unrar-free, o Arkivo agora
+        explica o que instalar em vez de "extrair" sem gravar nada.</p>
       </description>
     </release>
     <release version="1.2.1" date="2026-11-14">
