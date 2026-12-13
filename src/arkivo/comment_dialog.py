@@ -90,56 +90,7 @@ class CommentDialog(Adw.AlertDialog):
         self._status.add_css_class("error")
         self.set_response_enabled("save", False)
 
-    def do_response(self, response: str) -> None:
-        if response != "save":
-            return
-
+    def get_text(self) -> str:
+        """O comentário como está no editor (a janela grava, na fila)."""
         buffer = self._text_view.get_buffer()
-        start = buffer.get_start_iter()
-        end = buffer.get_end_iter()
-        comment = buffer.get_text(start, end, True)
-
-        self.set_response_enabled("save", False)
-        self._status.set_text(_("Salvando comentário…"))
-        self._status.remove_css_class("error")
-
-        cancel_evt = threading.Event()
-
-        def worker() -> None:
-            try:
-                backend.set_comment(
-                    self._archive,
-                    comment,
-                    on_progress=lambda frac, msg: GLib.idle_add(self._on_progress, frac, msg),
-                    cancel=cancel_evt,
-                )
-            except backend.ArchiveError as exc:
-                GLib.idle_add(self._finish, str(exc))
-            else:
-                GLib.idle_add(self._finish, None)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_progress(self, fraction: float | None, message: str) -> bool:
-        if fraction is None:
-            self._status.set_text(_("Salvando… {message}").format(message=message))
-        else:
-            self._status.set_text(
-                _("Salvando… {percent:.0%} {message}").format(percent=fraction, message=message)
-            )
-        return GLib.SOURCE_REMOVE
-
-    def _finish(self, error: str | None) -> bool:
-        self.set_response_enabled("save", True)
-        if error:
-            self._status.set_text(_("Erro: {error}").format(error=error))
-            self._status.add_css_class("error")
-        else:
-            self._status.set_text(_("Comentário salvo"))
-            self._status.remove_css_class("error")
-            GLib.timeout_add(800, self._close_after_success)
-        return GLib.SOURCE_REMOVE
-
-    def _close_after_success(self) -> bool:
-        self.close()
-        return GLib.SOURCE_REMOVE
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)

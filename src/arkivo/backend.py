@@ -1418,13 +1418,20 @@ def repair_archive(
     recovery_volumes: list[str] | None = None,
     on_progress: ProgressCallback | None = None,
     cancel: threading.Event | None = None,
-) -> None:
-    """Repara um arquivo RAR danificado usando `rar r`.
+) -> Path | None:
+    """Repara um RAR danificado; devolve o arquivo reparado.
 
-    Se `recovery_volumes` for informado (lista de arquivos .rev), eles serão
-    usados na recuperação.
+    Sem ``recovery_volumes``: ``rar r`` grava ``rebuilt.<nome>`` (RAR 5) ou
+    ``fixed.<nome>`` (RAR 4) **na pasta de trabalho** — por isso roda na pasta
+    do arquivo, e não onde o Arkivo foi aberto. O original não muda.
+
+    Com volumes de recuperação (``.rev``): ``rar rc`` reconstrói os volumes
+    que faltam ou estão danificados, no lugar; o ``rar`` procura os ``.rev``
+    ao lado do arquivo, então eles precisam estar na mesma pasta. Devolve
+    ``None`` (não há arquivo novo). Antes, os ``.rev`` iam como se fossem o
+    arquivo a reparar, e nada era reparado.
     """
-    src = Path(archive).expanduser()
+    src = Path(archive).expanduser().resolve()
     if not src.is_file():
         raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
 
@@ -1432,13 +1439,38 @@ def repair_archive(
     if not tools.rar:
         raise ArchiveError(_("O binário 'rar' não está instalado (necessário para reparar)."))
 
-    cmd = [tools.rar, "r", "-o+", "-y"]
     if recovery_volumes:
-        for rev in recovery_volumes:
-            cmd.append(str(Path(rev).expanduser()))
-    cmd += ["--", str(src)]
+        outside = [
+            Path(rev).name
+            for rev in recovery_volumes
+            if Path(rev).expanduser().resolve().parent != src.parent
+        ]
+        if outside:
+            raise ArchiveError(
+                _(
+                    "Os volumes de recuperação precisam estar na mesma pasta do arquivo: {names}"
+                ).format(names=", ".join(outside))
+            )
+        _run(
+            [tools.rar, "rc", "-y", "--", str(src)],
+            on_progress=on_progress,
+            cancel=cancel,
+            cwd=str(src.parent),
+        )
+        return None
 
-    _run(cmd, on_progress=on_progress, cancel=cancel)
+    candidates = [src.with_name(f"{prefix}.{src.name}") for prefix in ("rebuilt", "fixed")]
+    before = {path: path.stat().st_mtime_ns for path in candidates if path.exists()}
+    _run(
+        [tools.rar, "r", "-o+", "-y", "--", str(src)],
+        on_progress=on_progress,
+        cancel=cancel,
+        cwd=str(src.parent),
+    )
+    for path in candidates:
+        if path.exists() and before.get(path) != path.stat().st_mtime_ns:
+            return path
+    return None
 
 
 def get_comment(archive: str | os.PathLike[str]) -> str:
@@ -1920,6 +1952,33 @@ def convert_archive(
         shutil.rmtree(stage, ignore_errors=True)
 
 
+# Onde o ``rar`` do Linux procura módulos SFX quando não recebe caminho.
+SFX_DIRS = ("/etc", "/usr/lib", "/usr/local/lib", "/usr/local/etc")
+
+
+def find_sfx_module(module: str = "default.sfx", rar: str | None = None) -> Path | None:
+    """Localiza o módulo SFX; ``None`` se não houver.
+
+    O pacote oficial (rarlinux) traz ``default.sfx`` ao lado do binário, mas
+    o ``rar`` só o procura nas pastas de ``SFX_DIRS`` — por isso, ao copiar
+    só o binário para ``~/.local/bin``, criar SFX falhava com a saída crua
+    do ``rar``. Procuramos também ao lado do binário (e do alvo do link).
+    """
+    candidate = Path(module).expanduser()
+    if candidate.is_absolute() or os.sep in module:
+        return candidate.resolve() if candidate.is_file() else None
+    folders: list[Path] = []
+    if rar:
+        binary = Path(rar)
+        folders += [binary.parent, binary.resolve().parent]
+    folders += [Path(d) for d in SFX_DIRS]
+    for folder in folders:
+        path = folder / module
+        if path.is_file():
+            return path.resolve()
+    return None
+
+
 def create_sfx(
     archive: str | os.PathLike[str],
     sources: Iterable[str | os.PathLike[str]],
@@ -1940,8 +1999,17 @@ def create_sfx(
     if not tools.rar:
         raise ArchiveError(_("O binário 'rar' não está instalado."))
 
+    module = find_sfx_module(sfx_module, tools.rar)
+    if module is None:
+        raise ArchiveError(
+            _(
+                "Módulo SFX não encontrado: {module}. Ele vem no pacote do rar "
+                "(rarlinux), junto do binário; deixe-o na mesma pasta do rar."
+            ).format(module=sfx_module)
+        )
+
     secret, stdin_text = _write_password(password)
-    switches = ["a", f"-m{level}", f"-sfx{sfx_module}", NO_FILE_LISTS, *secret]
+    switches = ["a", f"-m{level}", f"-sfx{module}", NO_FILE_LISTS, *secret]
 
     for item in items:
         if not item.exists():

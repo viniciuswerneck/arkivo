@@ -176,18 +176,67 @@ class CommandsMixin(WindowBase):
         )
 
     def _repair_archive(self) -> None:
-        """Abre diálogo para reparar arquivo RAR."""
-        if self._archive is None:
+        """``Alt+R``: o diálogo coleta os ``.rev``; o reparo roda na fila."""
+        archive = self._archive
+        if archive is None:
             return
-        dialog = RepairArchiveDialog(self, self._archive)
+        dialog = RepairArchiveDialog(self, archive)
+        dialog.connect(
+            "response",
+            lambda d, response: (
+                self._start_repair(archive, d.get_recovery_volumes())
+                if response == "repair"
+                else None
+            ),
+        )
         dialog.present(self)
 
-    def _show_comment(self) -> None:
-        """Abre diálogo para ver/editar comentário do arquivo RAR."""
-        if self._archive is None:
+    def _start_repair(self, archive: Path, volumes: list[Path]) -> None:
+        if self._archive != archive:
             return
-        dialog = CommentDialog(self, self._archive)
+        result: list[Path | None] = []
+
+        def done() -> None:
+            repaired = result[0] if result else None
+            if repaired is not None:
+                self._toast(_("Arquivo reparado: {name}").format(name=repaired.name))
+            else:
+                self._toast(_("Reparação concluída"))
+
+        self._queue_archive_job(
+            "repair",
+            _("Reparando {name}").format(name=archive.name),
+            lambda cancel: result.append(
+                backend.repair_archive(
+                    archive, recovery_volumes=[str(v) for v in volumes], cancel=cancel
+                )
+            ),
+            on_success=done,
+        )
+
+    def _show_comment(self) -> None:
+        """``Alt+C``: o diálogo mostra e edita; gravar roda na fila."""
+        archive = self._archive
+        if archive is None:
+            return
+        dialog = CommentDialog(self, archive)
+        dialog.connect(
+            "response",
+            lambda d, response: (
+                self._start_comment(archive, d.get_text()) if response == "save" else None
+            ),
+        )
         dialog.present(self)
+
+    def _start_comment(self, archive: Path, comment: str) -> None:
+        if self._archive != archive:
+            return
+        self._queue_archive_job(
+            "comment",
+            _("Salvando comentário de {name}").format(name=archive.name),
+            lambda cancel: backend.set_comment(archive, comment, cancel=cancel),
+            on_success=lambda: self._toast(_("Comentário salvo")),
+        )
 
     def _delete_selected(self) -> None:
         """``Del``: remove os itens selecionados (RAR, ZIP, 7z, tar)."""
@@ -357,6 +406,22 @@ class CommandsMixin(WindowBase):
         return False
 
     def _create_sfx(self) -> None:
-        """Abre diálogo para criar arquivo SFX."""
+        """``Alt+S``: o diálogo coleta as opções; a criação roda na fila."""
         dialog = CreateSFXDialog(self)
+        dialog.connect(
+            "response",
+            lambda d, response: self._start_sfx(d.get_options()) if response == "create" else None,
+        )
         dialog.present(self)
+
+    def _start_sfx(self, options: dict | None) -> None:
+        if options is None:
+            return
+        target: Path = options.pop("archive")
+        sources = options.pop("sources")
+        self._queue_job(
+            "sfx",
+            _("Criando {name}").format(name=target.name),
+            lambda cancel: backend.create_sfx(target, sources, cancel=cancel, **options),
+            on_success=lambda: self._toast(_("SFX criado: {name}").format(name=target.name)),
+        )

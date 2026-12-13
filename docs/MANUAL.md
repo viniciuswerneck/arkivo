@@ -116,7 +116,12 @@ Arkivo o fecha. Um nome com `*` ou `?` não pode ser excluído de um RAR se
 alcançar outros itens (o `rar` trata esses caracteres como curinga).
 
 **Proteger** (`Alt+P`) acrescenta um registro de recuperação de 3% a um RAR,
-como o WinRAR; com ele, "Reparar" consegue recuperar danos. **Bloquear**
+como o WinRAR; com ele, **Reparar** (`Alt+R`) consegue recuperar danos. O
+reparo cria uma cópia, `rebuilt.<nome>`, ao lado do original, que não muda.
+Num RAR dividido em volumes, informe os volumes de recuperação (`.rev`, na
+mesma pasta) para reconstruir os volumes que faltam. **Gerar SFX** precisa
+do módulo `default.sfx`, que vem no pacote do `rar`: deixe-o na pasta do
+binário. **Bloquear**
 (`Alt+L`) impede para sempre qualquer alteração no RAR (o registro de
 recuperação é mantido). **Converter** (`Alt+Q`) cria, ao lado do original, uma
 cópia em outro formato; se o original tem senha, a cópia fica com a mesma.

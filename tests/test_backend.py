@@ -554,6 +554,8 @@ class PasswordNotInArgvTest(unittest.TestCase):
 
     def test_every_operation(self) -> None:
         pw = self.SECRET
+        module = self.tmp / "teste.sfx"  # o rar aceita qualquer arquivo como módulo
+        module.write_bytes(b"x")
         cases = [
             (backend.list_entries, (self.rar, pw), {}),
             (backend.list_entries, (self.zip, pw), {}),
@@ -574,7 +576,11 @@ class PasswordNotInArgvTest(unittest.TestCase):
                 (self.zip, [self.tmp / "a.txt"]),
                 {"password": pw, "folder": "sub"},
             ),
-            (backend.create_sfx, (self.tmp / "s.exe", [self.tmp / "a.txt"]), {"password": pw}),
+            (
+                backend.create_sfx,
+                (self.tmp / "s.exe", [self.tmp / "a.txt"]),
+                {"password": pw, "sfx_module": str(module)},
+            ),
         ]
         for call, args, kwargs in cases:
             with self.subTest(

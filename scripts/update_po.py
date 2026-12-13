@@ -404,6 +404,14 @@ ENGLISH = {
     "Idioma da interface": "Interface language",
     "Vale na próxima vez que o Arkivo for aberto": "Takes effect the next time Arkivo is opened",
     "O idioma muda na próxima vez que o Arkivo for aberto.": "The language changes the next time Arkivo is opened.",
+    "Arquivo reparado: {name}": "Archive repaired: {name}",
+    "Criando {name}": "Creating {name}",
+    "Reparando {name}": "Repairing {name}",
+    "Salvando comentário de {name}": "Saving comment of {name}",
+    "SFX criado: {name}": "SFX created: {name}",
+    "Os volumes de recuperação precisam estar na mesma pasta do arquivo: {names}": "Recovery volumes must be in the same folder as the archive: {names}",
+    "Módulo SFX não encontrado: {module}. Ele vem no pacote do rar (rarlinux), junto do binário; deixe-o na mesma pasta do rar.": "SFX module not found: {module}. It ships in the rar package (rarlinux), next to the binary; keep it in the same folder as rar.",
+    "Volumes de recuperação (.rev) — opcional; precisam estar na mesma pasta do arquivo. Com eles, os volumes que faltam são reconstruídos.": "Recovery volumes (.rev) — optional; they must be in the same folder as the archive. With them, missing volumes are rebuilt.",
 }
 
 _QUOTED = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*$')

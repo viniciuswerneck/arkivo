@@ -147,6 +147,16 @@ class WindowBase(Adw.ApplicationWindow):
         *,
         on_success: Callable[[], None] | None = None,
     ) -> None: ...
+    def _queue_job(
+        self,
+        kind: str,
+        message: str,
+        job: Callable[[threading.Event], None],
+        *,
+        archive: Path | None = None,
+        on_success: Callable[[], None] | None = None,
+    ) -> None: ...
+
     def _refresh_state(self) -> None: ...
     def _reload(self) -> None: ...
     def _reload_if_open(self, archive: Path) -> bool: ...

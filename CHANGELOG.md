@@ -38,6 +38,20 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   permite excluir...) agora seguem o idioma do sistema.
 - **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
   importado a função de tradução.
+- **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
+  fechava ao clicar e o trabalho seguia escondido, sem progresso nem erro.
+  Agora a operação aparece no painel de tarefas, o erro abre um diálogo e o
+  sucesso aparece num aviso.
+- **Reparar com volumes de recuperação (.rev) não reparava nada**: os `.rev`
+  eram passados como se fossem o arquivo. Agora os volumes que faltam ou
+  estão danificados são reconstruídos (`rar rc`); os `.rev` precisam estar
+  na pasta do arquivo.
+- **O arquivo reparado ia parar na pasta de onde o Arkivo foi aberto**; agora
+  fica ao lado do original (`rebuilt.<nome>`), e o aviso diz o nome.
+- **Gerar SFX falhava com mensagem do `rar` em inglês** quando o `rar` foi
+  instalado sem o `default.sfx` ao lado (o `rar` só o procura em `/etc`,
+  `/usr/lib`…). Agora o módulo é procurado também na pasta do `rar`, e a
+  falta dele é explicada.
 
 ## [1.3.0] — 2026-12-13
 

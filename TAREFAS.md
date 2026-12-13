@@ -36,9 +36,9 @@ Regras:
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
-| 13 | Testes e CI (P1) | 7 | **2** |
+| 13 | Testes e CI (P1) | 7 | **3** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **100 (94%)** |
+| **Total** | | **106** | **101 (95%)** |
 
 ---
 
@@ -474,8 +474,21 @@ Regras:
     preferência de idioma, erros do backend, diretório de locale).
     Conferido por mutação: gravar sem temporário → 2 erros; tirar a
     migração → 1 falha.
-- [ ] **F13-3** Testes headless dos diálogos de manutenção
+- [x] **F13-3** Testes headless dos diálogos de manutenção
   - Aceite: SFX, reparo e comentário têm cobertura automatizada
+  - Feito: `tests/test_maintenance.py` (10 testes) clica nos botões de
+    verdade e confere o resultado no disco. Os testes acharam quatro
+    defeitos, corrigidos: (1) o `Adw.AlertDialog` fecha ao clicar, e o
+    trabalho rodava dentro do diálogo já fechado — progresso, sucesso e erro
+    nunca apareciam; agora o diálogo só coleta as opções e a operação vai
+    para a fila de tarefas, com erro em diálogo e sucesso em toast;
+    (2) com `.rev`, o reparo passava os volumes de recuperação como se fossem
+    o arquivo a reparar e nada era reparado; agora usa `rar rc`, que
+    reconstrói os volumes que faltam; (3) `rebuilt.<nome>` ia para a pasta
+    de onde o Arkivo foi aberto, não para a do arquivo; (4) com o `rar`
+    copiado sem o `default.sfx`, gerar SFX falhava com a saída crua do
+    `rar`; agora o módulo é procurado também ao lado do binário, e a falta
+    dele tem mensagem própria.
 - [ ] **F13-4** Cobertura medida, com piso
   - Aceite: o CI mede a cobertura e falha abaixo do piso definido (proposta: 70%)
 - [ ] **F13-5** Testes comportamentais do instalador
@@ -714,3 +727,4 @@ Regras:
 | 2026-12-13 | — | **F12-3** e **F13-1**: concorrência real na fila (limite respeitado; janela segue com 1), histórico atômico; 14 testes da fila; histórico com itens inválidos não derruba mais o app. 304 testes. |
 | 2026-12-13 | — | **F12-7** e **F13-2**: diálogo de Preferências (`Ctrl+,`; ícones, colunas, ocultos, idioma), `test_i18n.py`; testes de preferências conferidos por mutação. 308 testes. |
 | 2026-12-13 | — | **F12-1**: `window.py` de 3003 para 541 linhas, em dez mixins (≤ 384 linhas); testes existentes sem alteração; um teste por módulo novo. Fase 12 concluída. 323 testes. |
+| 2026-12-13 | — | **F13-3**: testes dos diálogos de reparo, comentário e SFX, clicando nos botões; corrigidos o trabalho que rodava em diálogo fechado, o reparo com `.rev`, a pasta do `rebuilt.*` e a falta do `default.sfx`. 333 testes. |

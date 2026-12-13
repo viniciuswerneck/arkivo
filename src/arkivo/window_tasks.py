@@ -11,6 +11,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import gi
@@ -218,11 +219,32 @@ class TasksMixin(WindowBase):
         """Enfileira uma operação sobre o arquivo aberto e recarrega no fim."""
         archive = self._archive
         assert archive is not None
+        self._queue_job(kind, message, job, archive=archive, on_success=on_success)
+
+    def _show_error_once(self, message: str) -> bool:
+        """Para ``GLib.idle_add``: mostra o erro e não repete."""
+        self._show_error(message)
+        return False
+
+    def _queue_job(
+        self,
+        kind: str,
+        message: str,
+        job: Callable[[threading.Event], None],
+        *,
+        archive: Path | None = None,
+        on_success: Callable[[], None] | None = None,
+    ) -> None:
+        """Enfileira uma operação; com ``archive``, recarrega-o no fim.
+
+        Uma falha aparece num diálogo de erro (além do painel de tarefas);
+        cancelar não é falha.
+        """
         task = Task()
         task.id = f"{kind}-{uuid.uuid4().hex[:8]}"
         task.type = kind
         task.status = "pending"
-        task.source = str(archive)
+        task.source = str(archive) if archive is not None else ""
         task.message = message
         task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -232,12 +254,16 @@ class TasksMixin(WindowBase):
             try:
                 job(cancel)
             except backend.ArchiveError as exc:
-                if isinstance(exc, backend.PasswordError):
+                error = str(exc)  # "exc" deixa de existir ao sair do except
+                if isinstance(exc, backend.PasswordError) and archive is not None:
                     GLib.idle_add(self._forget_password, archive)
-                GLib.idle_add(self._task_queue.finish_task, task.id, str(exc))
+                GLib.idle_add(self._task_queue.finish_task, task.id, error)
+                if not isinstance(exc, backend.CancelledError):
+                    GLib.idle_add(self._show_error_once, error)
             else:
                 GLib.idle_add(self._task_queue.finish_task, task.id, None)
-                GLib.idle_add(self._after_delete, archive)
+                if archive is not None:
+                    GLib.idle_add(self._after_delete, archive)
                 if on_success is not None:
                     GLib.idle_add(lambda: on_success() and False)
 
