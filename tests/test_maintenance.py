@@ -52,7 +52,6 @@ def _rar(folder: Path, name: str = "t.rar", *extra: str) -> Path:
     return target
 
 
-@unittest.skipUnless(_HAS_RAR, "rar/unrar ausentes")
 class SfxModuleTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
@@ -74,6 +73,7 @@ class SfxModuleTest(unittest.TestCase):
         self.assertEqual(backend.find_sfx_module(str(module)), module.resolve())
 
 
+@unittest.skipUnless(_HAS_RAR, "rar/unrar ausentes")
 class RepairBackendTest(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
