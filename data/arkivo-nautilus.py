@@ -12,6 +12,7 @@ descobrimos a versão disponível em vez de exigi-la.
 
 from __future__ import annotations
 
+import logging
 import os
 import shutil
 import subprocess
@@ -19,8 +20,42 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
+# Extensões removidas para obter o nome da pasta em "Extrair para “nome/”".
+# Mantém o mesmo resultado de ``arkivo.backend.default_extract_dir`` (a
+# extensão roda dentro do Nautilus e não importa o pacote do Arkivo).
+_ARCHIVE_SUFFIXES = (
+    ".tar.gz", ".tar.bz2", ".tar.xz", ".tgz", ".tbz2", ".tbz", ".txz",
+    ".rar", ".zip", ".7z", ".tar", ".gz", ".bz2", ".xz",
+)
+
+
+def _folder_name(path: str) -> str:
+    """``backup.rar`` → ``backup``; ``filme.part1.rar`` → ``filme``."""
+    name = Path(path).name
+    lowered = name.lower()
+    for suffix in _ARCHIVE_SUFFIXES:
+        if lowered.endswith(suffix) and len(name) > len(suffix):
+            stem = name[: -len(suffix)]
+            head, dot, tail = stem.rpartition(".")
+            if dot and tail.lower().startswith("part") and tail[4:].isdigit():
+                stem = head
+            return stem
+    return f"{name}_extraido"
+
+
 # Versões da API do Nautilus suportadas, da mais nova para a mais antiga.
 NAUTILUS_API_VERSIONS = ("4.1", "4.0", "3.0")
+
+# A extensão roda dentro do Nautilus: avisos vão para o stderr dele (visível
+# com ``nautilus -q; nautilus`` no terminal ou no journal). Com
+# ``NAUTILUS_PYTHON_DEBUG`` definido, como o próprio nautilus-python faz, os
+# detalhes de depuração também aparecem.
+log = logging.getLogger("arkivo-nautilus")
+if os.environ.get("NAUTILUS_PYTHON_DEBUG") and not log.handlers:
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(logging.Formatter("%(name)s: %(levelname)s: %(message)s"))
+    log.addHandler(_handler)
+    log.setLevel(logging.DEBUG)
 
 try:
     import gi
@@ -37,8 +72,16 @@ try:
         raise ImportError("Nenhuma versão da API do Nautilus disponível")
 
     from gi.repository import GObject, Nautilus
-except (ImportError, ValueError):
-    # Nautilus Python bindings not available
+except (ImportError, ValueError) as _exc:
+    # Sem as bindings a extensão fica inerte (o Nautilus continua abrindo),
+    # mas avisa: antes o menu do Arkivo simplesmente não aparecia.
+    log.warning(
+        "menu do Arkivo desativado: bindings do Nautilus indisponíveis (%s). "
+        "Instale o nautilus-python e as bindings GObject do Nautilus "
+        "(ex.: python3-nautilus e gir1.2-nautilus-4.0) e reinicie o Nautilus.",
+        _exc,
+        exc_info=log.isEnabledFor(logging.DEBUG),
+    )
     Nautilus = None
     GObject = object
 
@@ -71,6 +114,11 @@ if Nautilus is not None and GObject is not None:
             if system.is_file():
                 return [str(system)]
 
+            log.warning(
+                "comando 'arkivo' não encontrado em %s, no PATH nem em /usr/bin; "
+                "tentando 'python3 -m arkivo'",
+                per_user,
+            )
             return ["python3", "-m", "arkivo"]
 
         def _get_selected_paths(self, files: list) -> list[str]:
@@ -122,8 +170,27 @@ if Nautilus is not None and GObject is not None:
             dest = dest_dir / default_name
 
             # Show create archive dialog
-            cmd = self._get_arkivo_cmd() + ["--create", "--destination", str(dest)] + paths
-            subprocess.Popen(cmd, start_new_session=True)
+            self._launch(["--create", "--destination", str(dest)], paths)
+
+        def _launch(self, options: list[str], paths: list[str]) -> None:
+            """Uma única chamada com todos os arquivos (F11-9).
+
+            Antes era um processo por arquivo, todos ao mesmo tempo; o Arkivo
+            agora processa a lista em ordem, um arquivo de cada vez. O ``--``
+            protege nomes que começam com hífen.
+            """
+            cmd = self._get_arkivo_cmd() + options
+            if paths:
+                cmd += ["--", *map(str, paths)]
+            self._spawn(cmd)
+
+        def _spawn(self, cmd: list[str]) -> None:
+            """Inicia o Arkivo sem esperar; uma falha vira aviso, não silêncio."""
+            log.debug("executando %s", cmd)
+            try:
+                subprocess.Popen(cmd, start_new_session=True)
+            except OSError as exc:
+                log.warning("não foi possível iniciar o Arkivo (%s): %s", cmd[0], exc)
 
         def _on_extract_here(self, _menu: Any, files: list) -> None:
             """Handle 'Extrair aqui com Arkivo' action."""
@@ -131,11 +198,13 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                p = Path(path)
-                # Extract to same directory
-                cmd = self._get_arkivo_cmd() + ["--extract-here", str(p)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch(["--extract-here"], paths)
+
+        def _on_extract_to_folder(self, _menu: Any, files: list) -> None:
+            """Handle 'Extrair para “nome/”' action."""
+            paths = self._get_selected_paths(files)
+            if paths:
+                self._launch(["--extract-to-folder"], paths)
 
         def _on_extract_to(self, _menu: Any, files: list) -> None:
             """Handle 'Extrair para… com Arkivo' action."""
@@ -143,9 +212,7 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                cmd = self._get_arkivo_cmd() + ["--extract", str(path)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch(["--extract"], paths)
 
         def _on_open_with_arkivo(self, _menu: Any, files: list) -> None:
             """Handle 'Abrir com Arkivo' action."""
@@ -153,9 +220,7 @@ if Nautilus is not None and GObject is not None:
             if not paths:
                 return
 
-            for path in paths:
-                cmd = self._get_arkivo_cmd() + [str(path)]
-                subprocess.Popen(cmd, start_new_session=True)
+            self._launch([], paths)
 
         def get_file_items(self, *args: Any) -> list[Any]:
             """Create menu items for selected files.
@@ -191,6 +256,20 @@ if Nautilus is not None and GObject is not None:
                     "arkivo",
                 )
                 item.connect("activate", self._on_extract_here, files)
+                items.append(item)
+
+                # Extrair para “nome/” (o atalho mais usado do WinRAR no Explorer)
+                if len(paths) == 1:
+                    label = f"Extrair para “{_folder_name(paths[0])}/”"
+                else:
+                    label = "Extrair cada um para sua pasta"
+                item = self._menu_item(
+                    "Arkivo::ExtractToFolder",
+                    label,
+                    "Extrai em uma pasta com o nome do arquivo, ao lado dele",
+                    "arkivo",
+                )
+                item.connect("activate", self._on_extract_to_folder, files)
                 items.append(item)
 
                 # Extrair para… com Arkivo
@@ -244,8 +323,7 @@ if Nautilus is not None and GObject is not None:
             )
             # For background, we pass empty file list - dialog will let user choose files
             def on_compress_new(_menu):
-                cmd = self._get_arkivo_cmd() + ["--create"]
-                subprocess.Popen(cmd, start_new_session=True)
+                self._spawn([*self._get_arkivo_cmd(), "--create"])
 
             item.connect("activate", on_compress_new)
             items.append(item)

@@ -20,10 +20,10 @@ binários locais (`rar`, `unrar`, `7z`) com argumentos controlados.
 
 | Risco | Estado |
 | :--- | :--- |
-| *Zip-slip*: entradas com `../` ou caminho absoluto escrevendo fora do destino | **Aberto** — mitigação em F8-7 |
+| *Zip-slip*: entradas com `../` ou caminho absoluto escrevendo fora do destino | **Mitigado** (F8-7): nomes validados antes de extrair |
 | Arquivo malicioso explorando falha do `unrar`/`7z` | Fora do escopo; mantenha os binários atualizados |
-| Senha em linha de comando visível em `ps` | Aceito no MVP; avaliar `-p` interativo/arquivo em F8 |
-| Extração sobrescrevendo arquivos existentes | Aceito (`-o+`), aviso planejado em F2-6 |
+| Senha em linha de comando visível em `ps` | **Mitigado** (F11-7): a senha vai pela entrada padrão dos binários, que rodam sem terminal; fica só na memória do app durante a sessão |
+| Extração sobrescrevendo arquivos existentes | **Mitigado** (F16-2): a interface pergunta antes de sobrescrever |
 
 ## Boas práticas para usuários
 

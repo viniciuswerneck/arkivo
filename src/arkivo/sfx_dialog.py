@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import threading
 from pathlib import Path
 
 import gi
@@ -282,61 +281,14 @@ class CreateSFXDialog(Adw.AlertDialog):
         self.set_response_enabled("create", ok)
         return ok
 
-    def do_response(self, response: str) -> None:
-        if response != "create":
-            return
+    def get_options(self) -> dict | None:
+        """Configuração escolhida, ou ``None`` se algo estiver inválido."""
         if not self._validate():
-            return
-
-        dest = Path(self._dest_row.get_text().strip()).expanduser()
-        sfx_module = self._sfx_row.get_text().strip() or "default.sfx"
-        level = int(self._level_row.get_value())
-        pwd = self._pwd_row.get_text() or None
-
-        self.set_response_enabled("create", False)
-        self._status.set_text(_("Criando SFX…"))
-        self._status.remove_css_class("error")
-
-        cancel_evt = threading.Event()
-
-        def worker() -> None:
-            try:
-                backend.create_sfx(
-                    dest,
-                    self._sources,
-                    sfx_module=sfx_module,
-                    level=level,
-                    password=pwd,
-                    on_progress=lambda frac, msg: GLib.idle_add(self._on_progress, frac, msg),
-                    cancel=cancel_evt,
-                )
-            except backend.ArchiveError as exc:
-                GLib.idle_add(self._finish, str(exc))
-            else:
-                GLib.idle_add(self._finish, None)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_progress(self, fraction: float | None, message: str) -> bool:
-        if fraction is None:
-            self._status.set_text(_("Criando… {message}").format(message=message))
-        else:
-            self._status.set_text(
-                _("Criando… {percent:.0%} {message}").format(percent=fraction, message=message)
-            )
-        return GLib.SOURCE_REMOVE
-
-    def _finish(self, error: str | None) -> bool:
-        self.set_response_enabled("create", True)
-        if error:
-            self._status.set_text(_("Erro: {error}").format(error=error))
-            self._status.add_css_class("error")
-        else:
-            self._status.set_text(_("SFX criado com sucesso"))
-            self._status.remove_css_class("error")
-            GLib.timeout_add(800, self._close_after_success)
-        return GLib.SOURCE_REMOVE
-
-    def _close_after_success(self) -> bool:
-        self.close()
-        return GLib.SOURCE_REMOVE
+            return None
+        return {
+            "archive": Path(self._dest_row.get_text().strip()).expanduser(),
+            "sources": list(self._sources),
+            "sfx_module": self._sfx_row.get_text().strip() or "default.sfx",
+            "level": int(self._level_row.get_value()),
+            "password": self._pwd_row.get_text() or None,
+        }

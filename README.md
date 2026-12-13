@@ -36,16 +36,19 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | Área | Status | Detalhes |
 |------|--------|----------|
 | 📂 **Abrir / Listar** | ✅ | RAR, ZIP, 7z, tar, tar.gz, tar.bz2, tar.xz — drag & drop ou `Ctrl+O` |
-| 📤 **Extrair** | ✅ | Pasta destino, progresso, cancelamento, extração parcial (seleção) |
-| 📦 **Criar** | ✅ | RAR (via `rar`), ZIP/7z/tar.* (via `7z`), nível 0–5, senha, múltiplas origens |
+| 📤 **Extrair** | ✅ | Pasta destino, progresso, cancelamento, extração parcial (seleção); pede a senha de arquivos protegidos |
+| 📦 **Criar** | ✅ | RAR (via `rar`), ZIP/7z/tar.* (via `7z`), nível 0–5, senha, múltiplas origens; volumes, sólido, recuperação, nomes criptografados, testar e excluir após compactar |
+| ➕ **Adicionar** | ✅ | `Alt+A` ou arrastar para a janela grava no arquivo aberto (RAR, ZIP, 7z), na pasta atual; arrastar da lista para o gerenciador de arquivos extrai ali |
+| 🗑 **Excluir / Renomear** | ✅ | `Del` remove e `F2` renomeia itens (pastas com o conteúdo) em RAR, ZIP, 7z e tar sem compressão |
 | 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
-| 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe |
-| 👁 **Ver arquivo** | ✅ | `Alt+V` extrai para temp + abre com `xdg-open` |
-| ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W`, `Del`, `Ctrl+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
-| ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
+| 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe; arquivos compactados dentro de outros abrem na mesma janela |
+| 🗂 **Modo navegador** | ✅ | Sem arquivo aberto, a lista mostra as pastas do computador, como no WinRAR: entre, suba, abra um arquivo compactado ou selecione itens e compacte com `Alt+A` |
+| 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |
+| ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W/I/P/L/Q`, `Del`, `F2`, `Ctrl+F`/`Alt+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
+| ⚙️ **Preferências** | ✅ | `Ctrl+,`: ícones grandes/pequenos, colunas visíveis, itens ocultos no navegador e idioma (Português/English); valem na hora e ficam gravadas |
 | 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
 | 📋 **Fila de tarefas** | ✅ | Extração e criação em fila, painel retrátil, cancelar individual/todas, progresso por tarefa, histórico |
-| 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para… e compactar (extensão detecta a API 3.x/4.x) |
+| 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para “nome/”, extrair para… e compactar (extensão detecta a API 3.x/4.x) |
 | 🖥 **Instalação** | ✅ | `install.sh` por usuário (`~/.local`) e pacote `.deb`; detecta runtime do Nautilus e instala dependências por distro |
 
 ---
@@ -99,7 +102,7 @@ Use `./install.sh --no-prompt` para instalar sem perguntas (útil em scripts). D
 
 ```bash
 ./scripts/build-deb.sh                  # gera dist/arkivo_<versão>_all.deb
-sudo apt install ./dist/arkivo_1.2.1_all.deb
+sudo apt install ./dist/arkivo_1.3.0_all.deb
 ```
 
 O `.deb` instala em `/usr` (wrapper em `/usr/bin/arkivo`) e recomenda `python3-nautilus` para a integração com o gerenciador de arquivos.
@@ -129,6 +132,11 @@ cd arkivo
 | **rar** | 7.x | Criar `.rar` | Baixar de [rarlab.com](https://rarlab.com) | Idem | Idem |
 
 > **Nota:** No Ubuntu 24.04+, GTK4, libadwaita e PyGObject já vêm pré-instalados.
+>
+> **RAR no Debian/Ubuntu:** instale o pacote `unrar` (multiverse/non-free).
+> O `unrar-free` não lê o formato RAR atual, e o `7z` dessas distribuições
+> lista RAR mas não o descomprime; o Arkivo ignora o `unrar-free` e, sem o
+> `unrar`, avisa o que instalar ao extrair.
 
 ---
 
@@ -145,6 +153,10 @@ cd arkivo
 | `Alt+T` | Testar integridade | Comandos → Testar |
 | `Alt+V` | Ver arquivo | Comandos → Ver |
 | `Del` | Excluir do arquivo | Comandos → Excluir |
+| `F2` | Renomear dentro do arquivo | Comandos → Renomear |
+| `Alt+I` | Informações do arquivo (formato, sólido, recuperação, bloqueio, tamanhos, taxa) | Ferramentas → Informações do arquivo |
+| `Alt+P` / `Alt+L` | Proteger (registro de recuperação) / Bloquear um RAR | Comandos |
+| `Alt+Q` | Converter para outro formato | Ferramentas → Converter arquivo |
 | `Ctrl+F` | Localizar/Buscar | Comandos → Localizar… |
 | `Alt+W` | Assistente | Comandos → Assistente |
 | `Ctrl+A` | Selecionar tudo | — |
@@ -168,7 +180,7 @@ xvfb-run -a ./run.sh
 - ✅ Criação RAR → listagem → extração (round-trip) e RAR com senha
 - ✅ Criação ZIP via 7z → listagem, extração parcial e proteção contra zip-slip
 - ✅ Interface headless (GTK em Xvfb) e performance com 10 mil entradas
-- ✅ CLI (`--create`, `--extract`, `--extract-here`, `--destination`)
+- ✅ CLI (`--create`, `--extract`, `--extract-here`, `--extract-to-folder`, `--destination`, `--help`), com vários arquivos de uma vez
 - ✅ Extensão do Nautilus: API 3.x/4.x, resolução do executável e menu de contexto
 - ✅ `install.sh` executado de verdade em ambiente hermético: pacote por distro, privilégio (`sudo`/`doas`) e `--no-prompt`
 - ✅ Formatação de tamanhos e caminhos longos/não-UTF-8
@@ -286,7 +298,7 @@ Veja [`SECURITY.md`](SECURITY.md). Resumo:
 - Sem `shell=True`, comandos como lista de argumentos
 - Sem rede, sem telemetria, sem auto-update
 - `rar`/`unrar`/`7z` executados localmente com argumentos controlados
-- Riscos conhecidos: zip-slip (mitigação planejada), senha visível em `ps` (aceito no MVP)
+- Nomes internos validados contra zip-slip; a senha nunca vai na linha de comando (não aparece no `ps`)
 
 **Reportar vulnerabilidade:** use **GitHub Security Advisories** (aba *Security* → *Report a vulnerability*).
 

@@ -40,6 +40,28 @@ _KNOWN_SUFFIXES = (
 )
 
 
+MB = 1_000_000
+
+# Tamanhos de volume como na lista do WinRAR; ``None`` = não dividir, 0 = personalizado.
+VOLUME_PRESETS: tuple[tuple[str, int | None], ...] = (
+    (_("Não dividir"), None),
+    (_("100 MB"), 100 * MB),
+    (_("700 MB (CD)"), 700 * MB),
+    (_("4095 MB (FAT32)"), 4095 * MB),
+    (_("4481 MB (DVD)"), 4481 * MB),
+    (_("Personalizado…"), 0),
+)
+
+RECOVERY_PERCENT = 3  # padrão do WinRAR
+
+# Opções disponíveis em cada formato (o backend recusa as demais).
+_SUPPORTS: dict[str, set[str]] = {
+    "RAR": {"volumes", "solid", "recovery", "encrypt_names"},
+    "ZIP": {"volumes"},
+    "7z": {"volumes", "encrypt_names"},
+}
+
+
 def _selected_format(row: Adw.ComboRow) -> str:
     """Retorna o texto selecionado, tolerando ``Gtk.StringObject``."""
     item = row.get_selected_item()
@@ -127,6 +149,10 @@ class CreateArchiveDialog(Adw.AlertDialog):
         confirm_row = Adw.PasswordEntryRow(title=_("Confirmar senha"))
         content.append(confirm_row)
         self._confirm_row = confirm_row
+        for row in (pwd_row, confirm_row):
+            row.connect("changed", lambda *_: self._on_password_changed())
+
+        content.append(self._build_options())
 
         # Separador
         content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
@@ -181,6 +207,94 @@ class CreateArchiveDialog(Adw.AlertDialog):
 
         self.set_extra_child(content)
 
+    def _build_options(self) -> Gtk.Widget:
+        """Opções de arquivamento da aba "Geral" do WinRAR, recolhidas."""
+        expander = Adw.ExpanderRow(
+            title=_("Opções"), subtitle=_("Volumes, sólido, recuperação, testar, excluir")
+        )
+        self._options_row = expander
+
+        volume_row = Adw.ComboRow(title=_("Dividir em volumes"))
+        volume_row.set_model(Gtk.StringList.new([label for label, _size in VOLUME_PRESETS]))
+        volume_row.connect("notify::selected", lambda *_: self._update_options())
+        expander.add_row(volume_row)
+        self._volume_row = volume_row
+
+        custom_row = Adw.SpinRow(title=_("Tamanho do volume (MB)"))
+        custom_row.set_adjustment(
+            Gtk.Adjustment(lower=1, upper=1_000_000, step_increment=1, page_increment=100)
+        )
+        custom_row.set_value(100)
+        custom_row.set_numeric(True)
+        expander.add_row(custom_row)
+        self._volume_custom_row = custom_row
+
+        def switch(title: str, subtitle: str) -> Adw.SwitchRow:
+            row = Adw.SwitchRow(title=title, subtitle=subtitle)
+            row.connect("notify::active", lambda *_: self._update_options())
+            expander.add_row(row)
+            return row
+
+        self._solid_row = switch(
+            _("Criar arquivo sólido"), _("Compacta melhor muitos arquivos pequenos")
+        )
+        self._recovery_row = switch(
+            _("Adicionar registro de recuperação"),
+            _("{percent}% a mais, para reparar o arquivo se ele for danificado").format(
+                percent=RECOVERY_PERCENT
+            ),
+        )
+        self._encrypt_names_row = switch(
+            _("Criptografar nomes de arquivos"), _("Sem a senha, nem a lista aparece")
+        )
+        self._test_row = switch(_("Testar arquivos compactados"), _("Verifica o arquivo criado"))
+        self._delete_row = switch(
+            _("Excluir arquivos após compactar"),
+            _("Apaga as origens só se o teste do arquivo passar"),
+        )
+
+        box = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        box.add_css_class("boxed-list")
+        box.append(expander)
+        self._update_options()
+        return box
+
+    def _update_options(self) -> None:
+        """Habilita só o que o formato suporta e mostra o tamanho personalizado."""
+        supports = _SUPPORTS.get(_selected_format(self._fmt_row), set())
+        self._volume_row.set_sensitive("volumes" in supports)
+        size = VOLUME_PRESETS[self._volume_row.get_selected()][1]
+        self._volume_custom_row.set_visible("volumes" in supports and size == 0)
+        self._solid_row.set_sensitive("solid" in supports)
+        self._recovery_row.set_sensitive("recovery" in supports)
+        has_password = bool(self._pwd_row.get_text())
+        self._encrypt_names_row.set_sensitive("encrypt_names" in supports and has_password)
+
+    def _options(self) -> dict:
+        """Argumentos extras de ``backend.create_archive``."""
+        supports = _SUPPORTS.get(_selected_format(self._fmt_row), set())
+        options: dict = {
+            "test_after": self._test_row.get_active(),
+            "delete_sources": self._delete_row.get_active(),
+        }
+        if "volumes" in supports:
+            size = VOLUME_PRESETS[self._volume_row.get_selected()][1]
+            if size == 0:
+                size = int(self._volume_custom_row.get_value()) * MB
+            if size:
+                options["volume_size"] = size
+        if "solid" in supports and self._solid_row.get_active():
+            options["solid"] = True
+        if "recovery" in supports and self._recovery_row.get_active():
+            options["recovery_percent"] = RECOVERY_PERCENT
+        if (
+            "encrypt_names" in supports
+            and self._pwd_row.get_text()
+            and self._encrypt_names_row.get_active()
+        ):
+            options["encrypt_names"] = True
+        return options
+
     def _build_responses(self) -> None:
         self.add_response("cancel", _("Cancelar"))
         self.add_response("create", _("Criar"))
@@ -189,9 +303,7 @@ class CreateArchiveDialog(Adw.AlertDialog):
         self.set_response_appearance("create", Adw.ResponseAppearance.SUGGESTED)
         self.set_close_response("cancel")
 
-    def set_initial(
-        self, destination: str | None = None, sources: list[str] | None = None
-    ) -> None:
+    def set_initial(self, destination: str | None = None, sources: list[str] | None = None) -> None:
         """Prefill the dialog from a CLI/extension invocation."""
         if destination:
             self._dest_row.set_text(destination)
@@ -224,11 +336,18 @@ class CreateArchiveDialog(Adw.AlertDialog):
             entry_row.set_text(file.get_path())
             self._validate()
 
+    def _on_password_changed(self) -> None:
+        # O diálogo pode estar no meio da construção (opções ainda não criadas).
+        if hasattr(self, "_encrypt_names_row"):
+            self._update_options()
+            self._validate()
+
     def _on_format_changed(self, row: Adw.ComboRow, _pspec) -> None:
         fmt = _selected_format(row)
         new_ext = FORMAT_EXTENSIONS.get(fmt, ".rar")
         current = Path(self._dest_row.get_text())
         self._dest_row.set_text(_with_archive_extension(current, new_ext).as_posix())
+        self._update_options()
         self._validate()
 
     def _make_source_row(self, item) -> Gtk.Widget:
@@ -393,6 +512,7 @@ class CreateArchiveDialog(Adw.AlertDialog):
             "fmt": backend_fmt,
             "level": level,
             "password": pwd,
+            "options": self._options(),
         }
 
     def do_response(self, response: str) -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from pathlib import Path
 
 import gi
@@ -42,7 +41,10 @@ class RepairArchiveDialog(Adw.AlertDialog):
 
         # Volumes de recuperação
         label = Gtk.Label(
-            label=_("Volumes de recuperação (.rev) — opcional:"),
+            label=_(
+                "Volumes de recuperação (.rev) — opcional; precisam estar na mesma pasta "
+                "do arquivo. Com eles, os volumes que faltam são reconstruídos."
+            ),
             xalign=0.0,
             wrap=True,
         )
@@ -73,11 +75,6 @@ class RepairArchiveDialog(Adw.AlertDialog):
         btn_box.append(remove_rev_btn)
 
         content.append(btn_box)
-
-        # Status
-        self._status = Gtk.Label(label="", xalign=0.0)
-        self._status.add_css_class("dim-label")
-        content.append(self._status)
 
         self.set_extra_child(content)
 
@@ -141,52 +138,3 @@ class RepairArchiveDialog(Adw.AlertDialog):
 
     def get_recovery_volumes(self) -> list[Path]:
         return [Path(self._rev_store.get_string(i)) for i in range(self._rev_store.get_n_items())]
-
-    def do_response(self, response: str) -> None:
-        if response != "repair":
-            return
-
-        self.set_response_enabled("repair", False)
-        self._status.set_text(_("Reparando…"))
-        self._status.remove_css_class("error")
-
-        cancel_evt = threading.Event()
-
-        def worker() -> None:
-            try:
-                backend.repair_archive(
-                    self._archive,
-                    recovery_volumes=[str(p) for p in self.get_recovery_volumes()],
-                    on_progress=lambda frac, msg: GLib.idle_add(self._on_progress, frac, msg),
-                    cancel=cancel_evt,
-                )
-            except backend.ArchiveError as exc:
-                GLib.idle_add(self._finish, str(exc))
-            else:
-                GLib.idle_add(self._finish, None)
-
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _on_progress(self, fraction: float | None, message: str) -> bool:
-        if fraction is None:
-            self._status.set_text(_("Reparando… {message}").format(message=message))
-        else:
-            self._status.set_text(
-                _("Reparando… {percent:.0%} {message}").format(percent=fraction, message=message)
-            )
-        return GLib.SOURCE_REMOVE
-
-    def _finish(self, error: str | None) -> bool:
-        self.set_response_enabled("repair", True)
-        if error:
-            self._status.set_text(_("Erro: {error}").format(error=error))
-            self._status.add_css_class("error")
-        else:
-            self._status.set_text(_("Reparação concluída"))
-            self._status.remove_css_class("error")
-            GLib.timeout_add(800, self._close_after_success)
-        return GLib.SOURCE_REMOVE
-
-    def _close_after_success(self) -> bool:
-        self.close()
-        return GLib.SOURCE_REMOVE

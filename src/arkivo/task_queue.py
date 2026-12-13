@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -70,6 +72,20 @@ class Task(GObject.Object):
         return task
 
     @classmethod
+    def new_add(cls, task_id: str, archive: str, sources: list[str]) -> Task:
+        task = cls()
+        task.id = task_id
+        task.type = "add"
+        task.status = "pending"
+        task.destination = archive
+        task.source = ", ".join(sources[:3]) + ("..." if len(sources) > 3 else "")
+        task.message = _("Adicionando {count} itens a {archive}").format(
+            archive=archive, count=len(sources)
+        )
+        task.timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        return task
+
+    @classmethod
     def new_test(cls, task_id: str, archive: str) -> Task:
         task = cls()
         task.id = task_id
@@ -122,13 +138,22 @@ class Task(GObject.Object):
 
 
 class TaskQueue:
-    """Gerencia fila de tarefas com execução sequencial."""
+    """Fila de tarefas: até ``max_concurrent`` rodam ao mesmo tempo, na ordem
+    em que chegaram.
+
+    A fila só muda o estado (``pending`` → ``running``); quem executa é quem
+    observa ``notify::status`` e, ao fim, chama :meth:`finish_task`. A janela
+    usa limite 1: duas operações sobre o mesmo arquivo não podem se cruzar.
+    """
 
     def __init__(self, max_concurrent: int = 1):
+        if max_concurrent < 1:
+            raise ValueError("max_concurrent precisa ser pelo menos 1")
         self._tasks: list[Task] = []
-        self._running = False
         self._max_concurrent = max_concurrent
-        self._current_task: Task | None = None
+        # Tarefas que ocupam uma vaga: "running" e as canceladas cujo worker
+        # ainda não terminou (só liberam a vaga em finish_task).
+        self._active: list[Task] = []
         self._callbacks: dict[str, list] = {
             "task_added": [],
             "task_changed": [],
@@ -139,25 +164,31 @@ class TaskQueue:
         self._lock = threading.RLock()
         self._load_history()
 
+    @property
+    def max_concurrent(self) -> int:
+        return self._max_concurrent
+
     def add_task(self, task: Task) -> None:
         with self._lock:
             self._tasks.append(task)
             self._emit("task_added", task)
-            if not self._running:
-                self._process_next()
+            self._fill_slots()
 
-    def _process_next(self) -> None:
-        # Find next pending task
-        pending = [t for t in self._tasks if t.status == "pending"]
-        if not pending:
-            self._running = False
+    def _fill_slots(self) -> None:
+        """Começa pendentes, na ordem, enquanto houver vaga."""
+        while len(self._active) < self._max_concurrent:
+            task = next((t for t in self._tasks if t.status == "pending"), None)
+            if task is None:
+                break
+            self._active.append(task)
+            task.status = "running"
+            self._emit("task_changed", task)
+        if not self._active:
             self._emit("queue_finished")
-            return
 
-        self._running = True
-        self._current_task = pending[0]
-        self._current_task.status = "running"
-        self._emit("task_changed", self._current_task)
+    def get_task(self, task_id: str) -> Task | None:
+        with self._lock:
+            return self._find_task(task_id)
 
     def update_progress(self, task_id: str, progress: float, message: str = "") -> None:
         with self._lock:
@@ -169,36 +200,53 @@ class TaskQueue:
                 self._emit("task_changed", task)
 
     def finish_task(self, task_id: str, error: str | None = None) -> None:
+        """Chamado quando o worker termina (com ou sem erro).
+
+        É o único ponto que libera uma vaga: mesmo uma tarefa cancelada só
+        cede a vez quando o worker dela realmente acaba, para que nunca haja
+        mais processos rodando que o limite.
+        """
         with self._lock:
             task = self._find_task(task_id)
-            if task:
-                if error:
-                    task.status = "error"
-                    task.error_message = error
-                    task.message = _("Erro: {error}").format(error=error)
-                else:
-                    task.status = "done"
-                    task.progress = 1.0
-                    task.message = _("Concluído")
-                self._emit("task_changed", task)
-                self._save_history()
-                self._current_task = None
-                self._process_next()
+            if task is None:
+                return
+            if task.status == "cancelled":
+                # O worker reporta "Operação cancelada." como erro; o estado
+                # que o usuário escolheu prevalece.
+                pass
+            elif task.status != "running":
+                # Aviso repetido ou atrasado de uma tarefa já encerrada.
+                return
+            elif error:
+                task.status = "error"
+                task.error_message = error
+                task.message = _("Erro: {error}").format(error=error)
+            else:
+                task.status = "done"
+                task.progress = 1.0
+                task.message = _("Concluído")
+            self._emit("task_changed", task)
+            self._save_history()
+            if task in self._active:
+                self._active.remove(task)
+                self._fill_slots()
 
     def cancel_task(self, task_id: str) -> bool:
+        """Cancela uma tarefa pendente ou sinaliza a que está em execução.
+
+        A vaga de uma tarefa em execução só é liberada quando o worker
+        cancelado chamar :meth:`finish_task`; as demais não são afetadas.
+        """
         with self._lock:
             task = self._find_task(task_id)
-            if task and task.status in ("pending", "running"):
-                task.status = "cancelled"
-                task.message = _("Cancelado")
-                task.cancel()  # Signal the worker thread
-                self._emit("task_changed", task)
-                if task == self._current_task:
-                    self._current_task = None
-                    self._process_next()
-                self._save_history()
-                return True
-            return False
+            if task is None or task.status not in ("pending", "running"):
+                return False
+            task.status = "cancelled"
+            task.message = _("Cancelado")
+            task.cancel()  # sinaliza a thread worker
+            self._emit("task_changed", task)
+            self._save_history()
+            return True
 
     def cancel_all(self) -> None:
         with self._lock:
@@ -208,8 +256,6 @@ class TaskQueue:
                     task.message = _("Cancelado")
                     task.cancel()
                     self._emit("task_changed", task)
-            self._current_task = None
-            self._running = False
             self._save_history()
 
     def get_tasks(self) -> list[Task]:
@@ -242,23 +288,38 @@ class TaskQueue:
                 data = json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     for item in data[-MAX_HISTORY:]:
-                        task = Task.from_dict(item)
+                        # Item que não é objeto (arquivo editado/corrompido):
+                        # ignora em vez de impedir o app de abrir.
+                        if not isinstance(item, dict):
+                            continue
+                        try:
+                            task = Task.from_dict(item)
+                        except (TypeError, ValueError):
+                            continue
                         # Only load finished/cancelled/error tasks as history
                         if task.status in ("done", "error", "cancelled"):
                             self._tasks.append(task)
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError):
             pass
 
     def _save_history(self) -> None:
-        """Salva histórico de tarefas no arquivo JSON."""
+        """Grava o histórico (só tarefas encerradas) de forma atômica.
+
+        Com tarefas terminando ao mesmo tempo, uma gravação interrompida não
+        pode deixar um JSON pela metade: escreve num temporário e troca.
+        """
+        history = [t.to_dict() for t in self._tasks if t.status in ("done", "error", "cancelled")][
+            -MAX_HISTORY:
+        ]
         try:
             HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
-            # Keep only finished tasks in history, limit to MAX_HISTORY
-            history = [
-                t.to_dict() for t in self._tasks if t.status in ("done", "error", "cancelled")
-            ][-MAX_HISTORY:]
-            HISTORY_FILE.write_text(
-                json.dumps(history, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
+            fd, tmp = tempfile.mkstemp(prefix=".tarefas-", suffix=".json", dir=HISTORY_FILE.parent)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                    json.dump(history, handle, indent=2, ensure_ascii=False)
+                os.replace(tmp, HISTORY_FILE)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
         except OSError:
             pass

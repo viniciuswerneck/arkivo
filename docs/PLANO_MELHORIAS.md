@@ -388,7 +388,7 @@ trava a UI é trabalho jogado fora).
 | ID | Item | Descrição resumida |
 | :--- | :--- | :--- |
 | F14-1 | Painel de prévia | Exibir texto/imagem do item selecionado sem extrair (paridade com o WinRAR) |
-| F14-2 | Política de sobrescrita | Sobrescrever / perguntar / pular, com padrão configurável |
+| F14-2 | Política de sobrescrita | Absorvida pela **F16-2** (diálogo de extração, ver `TAREFAS.md` Fase 16) |
 | F14-3 | Filtros de formato | Expor `.iso`, `.cab`, `.lzh` (já funcionam via `7z`) |
 | F14-4 | Volumes multivolume | Criar e extrair volumes com `rar -v` |
 | F14-5 | Comparar arquivos | Comparar conteúdo de dois arquivos compactados |

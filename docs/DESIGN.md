@@ -68,15 +68,21 @@ Sete botões, nesta ordem (padrão WinRAR):
 
 | Botão | Ação | Atalho | Estado |
 | :--- | :--- | :--- | :--- |
-| Adicionar | criar/atualizar arquivo | `Alt+A` | F2 |
-| Extrair para | escolher destino | `Alt+E` | ✅ F0 |
+| Adicionar | sem arquivo: criar; com arquivo: adicionar na pasta atual (também ao soltar itens) | `Alt+A` | F16-1 |
+| Extrair para | diálogo de destino + sobrescrita (perguntar por padrão) | `Alt+E` | ✅ F16-2 |
 | Testar | verificar integridade | `Alt+T` | F5 |
 | Ver | abrir item selecionado | `Alt+V` | F3 |
 | Excluir | remover do arquivo | `Del` | F5 |
+| Renomear | renomear dentro do arquivo | `F2` | F16-9 |
+| Informações | informações do arquivo compactado | `Alt+I` | F16-10 |
+| Proteger / Bloquear | registro de recuperação / impedir alterações (RAR) | `Alt+P` / `Alt+L` | F16-11 |
+| Converter | recriar em outro formato | `Alt+Q` | F16-11 |
+| Navegador de pastas | sem arquivo aberto, a lista mostra o disco | `Backspace` sobe | F16-12 |
 | Localizar | filtrar/buscar | `Ctrl+F` | F3 |
 | Assistente | fluxo guiado | `Alt+W` | F1 (placeholder) |
 
-Regras: botão desabilitado quando não aplicável; tooltip sempre com
+Regras: botão desabilitado quando não aplicável (estados recalculados a cada
+mudança de seleção; coberto por `tests/test_ui.py`); tooltip sempre com
 `"Extrair para (Alt+E)"`; separador visual entre grupos; tamanho configurável
 (ícones grandes padrão, pequenos em `Opções`).
 
@@ -93,8 +99,11 @@ Regras: botão desabilitado quando não aplicável; tooltip sempre com
 
 - Ícone por tipo à esquerda do nome (`folder` para diretórios).
 - Clique no cabeçalho alterna asc/desc com indicador.
-- Duplo clique: pasta → navegar; arquivo → "Ver".
+- Duplo clique: pasta → navegar; arquivo compactado → abrir na janela (subir na
+  raiz volta ao externo); outro arquivo → "Ver".
 - `Enter` = duplo clique; `Backspace` = subir um nível dentro do arquivo.
+- Arrastar da lista para fora = extrair os itens no destino (extração só ao
+  soltar); soltar de volta na própria janela é ignorado.
 
 ## 6. Barra de status
 
@@ -107,7 +116,7 @@ Da esquerda para a direita:
 
 ## 7. Menu de contexto (botão direito)
 
-Extrair para… · Extrair aqui · Ver · Abrir com… · Testar · Excluir · Propriedades
+Extrair para… · Extrair aqui · Extrair para “nome/” · Ver · Abrir com… · Testar · Excluir · Propriedades
 · Selecionar tudo · Atualizar
 
 ## 8. Diferenças conscientes

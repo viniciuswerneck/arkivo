@@ -3,6 +3,227 @@
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Alterado
+
+- O CI mede a cobertura dos testes e falha abaixo de 70%.
+- O CI testa a leitura de RAR com o `unrar` oficial e arquivos de teste
+  prontos, sem precisar (nem redistribuir) o `rar`.
+- O CI instala o `.deb` num Ubuntu 24.04 limpo e abre o app, roda o
+  `install.sh --no-prompt` num HOME vazio e valida o manifesto Flatpak.
+- Os testes do instalador são conferidos por mutação: defeitos plantados numa
+  cópia do `install.sh` precisam ser pegos.
+- Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
+  cada operação. Instalou um deles com o Arkivo aberto? `F5` procura de novo.
+
+### Adicionado
+
+- **Preferências** (`Ctrl+,`): tamanho dos ícones, colunas da lista, itens
+  ocultos no navegador de pastas e idioma da interface (do sistema,
+  Português ou English). Valem na hora e ficam gravadas; o idioma vale na
+  próxima abertura.
+- **Modo navegador de pastas**, como no WinRAR: sem nenhum arquivo aberto, a
+  janela mostra as pastas do computador (começando na pasta pessoal). Duplo
+  clique entra numa pasta, abre um arquivo compactado ou abre os demais no
+  aplicativo padrão; `Backspace` sobe; `Alt+A` compacta os itens
+  selecionados. Ao fechar um arquivo, a lista volta para a pasta dele.
+
+### Corrigido
+
+- **Histórico de tarefas corrompido impedia o app de abrir** (por exemplo,
+  uma lista com itens que não são tarefas). Itens inválidos agora são
+  ignorados, e o histórico é gravado de forma atômica.
+- **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o
+  nome da coluna, e o GTK os deixava desativados). Agora mostram e escondem
+  as colunas, e a escolha é lembrada.
+- **Preferências com chaves estáveis**: as colunas eram guardadas pelo título
+  em português; o arquivo de configuração passa à versão 2, e o da versão
+  anterior é convertido sozinho, sem perder as escolhas.
+- **Mensagens de erro em português com o sistema em inglês**: os erros do
+  motor (arquivo não encontrado, arquivo bloqueado, senha, formato que não
+  permite excluir...) agora seguem o idioma do sistema.
+- **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
+  importado a função de tradução.
+- **Com o `unrar-free` (Debian/Ubuntu), extrair um RAR atual "dava certo"
+  sem gravar nada**: ele não lê RAR5, pula os itens e sai sem erro. Agora o
+  Arkivo o ignora e usa o `7z`; quando o `7z` da distribuição não consegue
+  descomprimir RAR, a mensagem diz para instalar o pacote `unrar`. O
+  comentário de um RAR também passa a ser lido pelo `7z`.
+- **Senha errada ao extrair um RAR dava erro genérico** ("Extracting from …")
+  com o `unrar` 7.x, que mudou a mensagem; agora o Arkivo pede a senha de novo.
+- **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
+  fechava ao clicar e o trabalho seguia escondido, sem progresso nem erro.
+  Agora a operação aparece no painel de tarefas, o erro abre um diálogo e o
+  sucesso aparece num aviso.
+- **Reparar com volumes de recuperação (.rev) não reparava nada**: os `.rev`
+  eram passados como se fossem o arquivo. Agora os volumes que faltam ou
+  estão danificados são reconstruídos (`rar rc`); os `.rev` precisam estar
+  na pasta do arquivo.
+- **O arquivo reparado ia parar na pasta de onde o Arkivo foi aberto**; agora
+  fica ao lado do original (`rebuilt.<nome>`), e o aviso diz o nome.
+- **Gerar SFX falhava com mensagem do `rar` em inglês** quando o `rar` foi
+  instalado sem o `default.sfx` ao lado (o `rar` só o procura em `/etc`,
+  `/usr/lib`…). Agora o módulo é procurado também na pasta do `rar`, e a
+  falta dele é explicada.
+
+## [1.3.0] — 2026-12-13
+
+Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).
+
+### Adicionado
+
+- **Proteger (`Alt+P`), Bloquear (`Alt+L`) e Converter (`Alt+Q`)**, como no
+  WinRAR. Proteger acrescenta registro de recuperação a um RAR; Bloquear
+  impede alterações (pede confirmação e mantém o registro de recuperação);
+  Converter cria uma cópia em outro formato ao lado do original, com a mesma
+  senha. `Alt+F` também abre a busca.
+- **Informações do arquivo (`Alt+I`)**: formato e versão, sólido, registro de
+  recuperação, bloqueio, nomes criptografados, número de arquivos e pastas,
+  tamanho original e compactado (somando os volumes) e taxa.
+- **Renomear dentro do arquivo (`F2`)** em RAR, ZIP, 7z e tar: pastas levam o
+  conteúdo junto, e um nome que já existe na pasta é recusado.
+- **Excluir (`Del`) em ZIP, 7z e tar**, não só em RAR. Também funciona em
+  arquivos com nomes protegidos por senha.
+- **Arquivos protegidos por senha**: o Arkivo pede a senha ao abrir um arquivo
+  com nomes criptografados, ou ao extrair, ver, testar ou arrastar itens
+  criptografados. A senha é conferida na hora ("Senha incorreta" pergunta de
+  novo) e fica só na memória, até fechar o arquivo. Antes, esses arquivos
+  não abriam ou a extração falhava sem explicação.
+- **Opções de criação como no WinRAR** no "Novo arquivo": dividir em volumes,
+  arquivo sólido, registro de recuperação, criptografar nomes de arquivos,
+  testar após compactar e excluir os originais após compactar (só depois de
+  o arquivo passar no teste). Cada opção aparece só nos formatos que a
+  suportam.
+- **Arrastar itens da lista para o gerenciador de arquivos** extrai esses
+  itens onde forem soltos, como arrastar do WinRAR para o Explorer. A extração
+  só acontece ao soltar (em segundo plano), e só os itens arrastados chegam ao
+  destino, sem as pastas de cima.
+- **Abrir um arquivo compactado que está dentro de outro**, como no WinRAR:
+  duplo clique num `.zip`/`.rar`/`.7z` interno o abre na própria janela, com
+  o endereço `externo.zip › pasta/interno.zip`. Subir (ou `Backspace`) na raiz
+  volta ao externo; se o interno foi alterado, o Arkivo oferece gravá-lo de
+  volta. Extrair a partir dele usa a pasta do arquivo externo.
+- **Editar um item aberto com "Ver" e gravar de volta no arquivo**, como no
+  WinRAR. Ao voltar para o Arkivo, fechar o arquivo ou sair, ele pergunta
+  "Atualizar <arquivo>?" com os itens modificados; "Atualizar" grava no mesmo
+  caminho interno (RAR, ZIP, 7z).
+- **"Extrair para “nome/”"**, o atalho mais usado do WinRAR: extrai numa
+  pasta com o nome do arquivo, ao lado dele. Está no menu Comandos, no menu
+  de contexto (com o nome do arquivo aberto), no Nautilus e na linha de
+  comando (`arkivo --extract-to-folder arquivo.zip`). Se a pasta já existe,
+  extrai dentro dela e pergunta antes de sobrescrever.
+- **Diálogo "Caminho e opções de extração" (`Alt+E`)**, como no WinRAR:
+  pasta de destino (padrão: pasta com o nome do arquivo, ao lado dele) e o que
+  fazer com arquivos existentes — Perguntar (padrão), Sobrescrever, Pular ou
+  Renomear.
+- **Adicionar ao arquivo aberto, como no WinRAR.** Com um arquivo aberto,
+  `Alt+A` (ou o botão Adicionar) escolhe arquivos ou pastas e os grava no
+  arquivo; soltar itens na janela faz o mesmo, após confirmação. Os itens vão
+  para a pasta interna em que você está, e a lista recarrega sem sair dela.
+  Funciona em RAR (exige `rar`), ZIP e 7z. Sem arquivo aberto, soltar itens
+  que não são um arquivo compactado abre "Novo arquivo" já com eles.
+
+### Corrigido
+
+- **Configuração corrompida impedia o app de abrir**: um `config.json` com
+  tipos errados (por exemplo `"window_width": "abc"`, ou uma lista no lugar
+  do objeto) derrubava a janela na inicialização, sem mensagem. Agora cada
+  valor inválido volta ao padrão, e a gravação é atômica (uma queda no meio
+  não deixa o arquivo pela metade).
+- **Interface em inglês quase toda em português**: o catálogo `po/en.po`
+  tinha 254 de 272 frases copiadas do português, porque o script só
+  traduzia entradas vazias. Todas as frases têm tradução agora, e um teste
+  falha se alguma ficar sem tradução ou com placeholder diferente.
+- **7z com vários itens não ficava sólido** (comprimia pior): cada item era
+  adicionado numa chamada separada. 7z e ZIP agora são criados de uma vez.
+- **Excluir um item com `*` ou `?` no nome apagava outros**: excluir
+  `a*b.txt` levava junto `aXb.txt`. No ZIP/7z/tar o nome agora é literal; no
+  RAR, onde não há como evitar, a exclusão é recusada com explicação.
+- **Pastas sumidas em alguns ZIPs**: quando o ZIP não guarda uma entrada
+  para a pasta (só `pasta/a.txt`), ela não aparecia na janela.
+- **7z com nomes criptografados e vários itens** falhava ao criar ou ao
+  adicionar itens.
+- Excluir o último item de um RAR (que o `rar` apaga) dava erro ao
+  recarregar; agora o arquivo é fechado.
+- **Menu do Arkivo sumia do Nautilus sem explicação**: sem as bindings do
+  Nautilus, sem o comando `arkivo` ou com falha ao iniciá-lo, a extensão
+  ficava calada. Agora avisa o motivo no terminal/journal do Nautilus
+  (detalhes com `NAUTILUS_PYTHON_DEBUG=misc`).
+- **Linha de comando e Nautilus com vários arquivos**: `--extract-here a.zip
+  b.zip` só tratava bem o primeiro; agora extrai todos, um de cada vez, e
+  pula os que não abrem. Com o Arkivo já aberto, "Extrair aqui" pelo
+  Nautilus não fazia nada (a instância aberta recebia só o nome do arquivo,
+  sem a opção); agora funciona. Opção inválida mostra o uso e sai com erro,
+  em vez de ser ignorada. Novas opções `--help` e `--version`.
+- **Cancelar nem sempre parava a operação**: o pedido só era notado quando o
+  `7z`/`unrar` imprimia uma linha, então uma extração "calada" seguia até o
+  fim. Agora cancelar encerra o processo em até 2 segundos (à força, se
+  preciso) e a próxima tarefa da fila começa.
+- **Abrir ou recarregar um arquivo grande travava a janela** até a listagem
+  terminar. Agora a lista é lida em segundo plano ("Abrindo nome…") e, se a
+  abertura falhar, o arquivo que estava aberto continua funcionando.
+- **A senha aparecia na linha de comando** do `rar`/`unrar`/`7z` (`-psenha`),
+  legível por qualquer usuário do computador com `ps` enquanto a operação
+  rodava. Agora ela vai pela entrada padrão, e os binários rodam sem terminal
+  (também não podem mais travar perguntando algo no terminal de onde o
+  Arkivo foi aberto).
+- **Abrir um RAR dividido mostrava só os arquivos do primeiro volume**; agora
+  lista todos os volumes, com cada arquivo uma vez só.
+- **Extrair uma pasta de um RAR podia extrair o arquivo inteiro**: o `unrar`
+  tratava o nome como pasta de destino quando ele terminava em `/` ou
+  coincidia com uma pasta do diretório atual (por exemplo, `Documentos` com o
+  app aberto na pasta pessoal). Pelo mesmo motivo, excluir `pasta/` de um RAR
+  apagava todos os itens e o próprio arquivo.
+- **"Ver" apagava a cópia temporária em 30 segundos**, mesmo com o programa
+  ainda lendo o arquivo, e travava a janela durante a extração. Agora extrai
+  em segundo plano e só apaga ao fechar o arquivo ou o app.
+- **`Ctrl+Q` encerrava o app sem passar pelo fechamento da janela** (e, com
+  isso, sem salvar o tamanho da janela). Agora "Sair" fecha a janela.
+- **Extrair sobrescrevia arquivos existentes sem perguntar** (inclusive
+  "Extrair aqui" pela janela, linha de comando e Nautilus). Agora, se algo já
+  existe no destino, o Arkivo lista os conflitos e pergunta uma vez: Pular
+  (padrão), Renomear, Sobrescrever ou Cancelar.
+- Os testes de interface gravavam tarefas no histórico real do usuário
+  (`~/.local/state/arkivo/tarefas.json`); agora usam um arquivo temporário.
+- **Pastas de arquivos `.7z` apareciam como arquivos** e não dava para
+  entrar nelas: o `7z` não informa `Folder` para esse formato, só o atributo
+  `D`, que agora também é considerado.
+- **Botões e menus sempre desabilitados.** Adicionar (`Alt+A`), Ver
+  (`Alt+V`), Localizar (`Ctrl+F`), "Ícones grandes" e "Coluna: …" ficavam
+  cinza em qualquer situação, e selecionar uma linha não habilitava Ver,
+  Excluir nem Propriedades. Os estados agora seguem o arquivo aberto e a
+  seleção. Por enquanto, Adicionar abre "Novo arquivo".
+- **Comentário de arquivo RAR não funcionava.** Salvar falhava sempre
+  (`rar c -z@<arquivo>` procurava um arquivo com `@` no nome) e ler devolvia
+  vazio (o parser não reconhecia "Archive comment:"). Agora a gravação usa
+  `-z<arquivo>` e a leitura usa `rar cw`, preservando acentos e linhas em
+  branco; só com o `unrar` o comentário pode ser lido (a gravação exige o
+  `rar`). Gravar um comentário vazio o remove.
+- **Segurança: nomes de arquivo viravam opções dos binários.** Um item cujo
+  nome começa com `-` era lido como switch: compactar um arquivo chamado
+  `-sdel` com 7z **apagava a origem**, e extrair seletivamente um item como
+  `-spf` desligaria a proteção do 7z contra caminhos absolutos. Agora todo
+  comando do `7z` usa `--` e todo comando do `rar`/`unrar` usa `-@` (no
+  `unrar`, `@nome` era lido como lista de arquivos mesmo depois de `--`).
+- **Cancelar uma tarefa podia deixar duas rodando ao mesmo tempo.** A fila
+  iniciava a próxima antes de o processo cancelado terminar, e o aviso tardio
+  do worker trocava o estado de "cancelada" para "erro" e puxava mais uma
+  tarefa. A fila agora só avança quando o worker termina, ignora avisos
+  repetidos, e a janela garante esse aviso mesmo se o worker falhar com uma
+  exceção inesperada.
+- **Criar `.tar.gz`, `.tar.bz2` e `.tar.xz` falhava** com `E_INVALIDARG`: o
+  `7z` não cria tar e compressão num passo só. A criação agora usa o módulo
+  `tarfile` da biblioteca padrão, com o nível 0–5 da interface mapeado para o
+  do compressor, progresso por item e cancelamento sem deixar arquivo parcial
+  (grava em `.<nome>.part` e só então renomeia).
+- **Abrir um tar comprimido mostrava só um `x.tar`** em vez do conteúdo (o `7z`
+  enxerga apenas a camada gzip/bzip2/xz). Listar e extrair `.tar.gz`/`.tgz`,
+  `.tar.bz2`/`.tbz2` e `.tar.xz`/`.txz` agora também passam pelo `tarfile`,
+  com o filtro `data` (PEP 706) somado à validação anti zip-slip existente.
+- Pedir senha para um tar agora falha com mensagem clara (o formato não
+  suporta senha).
+
 ## [1.2.1] — 2026-11-14
 
 ### Documentação
