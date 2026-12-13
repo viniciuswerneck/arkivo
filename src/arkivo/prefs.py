@@ -45,7 +45,13 @@ DEFAULTS: dict[str, Any] = {
     },
     "window_width": 1000,
     "window_height": 660,
+    # "system" segue o idioma do sistema; senão "pt_BR" ou "en" (F12-7).
+    "language": "system",
+    # Modo navegador (F16-12): mostrar itens ".ocultos".
+    "show_hidden": False,
 }
+
+LANGUAGES = ("system", "pt_BR", "en")
 
 # Faixa aceita para o tamanho da janela; fora dela, vale o padrão.
 _MIN_SIZE, _MAX_SIZE = 200, 20000
@@ -81,8 +87,11 @@ def _sanitize(data: object) -> dict[str, Any]:
     if not isinstance(data, dict):
         return prefs
     data = _migrate(data)
-    if isinstance(data.get("large_icons"), bool):
-        prefs["large_icons"] = data["large_icons"]
+    for key in ("large_icons", "show_hidden"):
+        if isinstance(data.get(key), bool):
+            prefs[key] = data[key]
+    if data.get("language") in LANGUAGES:
+        prefs["language"] = data["language"]
     columns = data.get("visible_columns")
     if isinstance(columns, dict):
         for name in prefs["visible_columns"]:

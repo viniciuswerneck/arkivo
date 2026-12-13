@@ -23,6 +23,7 @@ e reutilização por CLI futura.
 
 | Módulo | Faz | Não faz |
 | :--- | :--- | :--- |
+| `preferences_dialog.py` | diálogo de Preferências (`Ctrl+,`); avisa a janela por `set_large_icons`, `set_column_visible`, `set_show_hidden`, `set_language_choice` | gravar o config (a janela grava via `prefs.save`) |
 | `archive_info_dialog.py` | diálogo "Informações do arquivo" (`Alt+I`); `info_rows` monta as linhas sem GTK | chamar binários (os dados vêm de `backend.archive_info`) |
 | `app.py` | registra app id, interpreta a linha de comando (`parse_args`, também na instância já aberta via `HANDLES_COMMAND_LINE`), abre arquivo vindo do SO, fila de extrações da CLI | lógica de arquivo |
 | `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |

@@ -65,6 +65,15 @@ _(captura de tela do assistente de instalação)_
 ![Dialog de abertura de arquivo](assets/manual/open-file-dialog.png)
  _(captura de tela do diálogo de abertura de arquivos)_
 
+## Preferências
+
+**Opções → Preferências** (`Ctrl+,`) reúne o tamanho dos ícones, as colunas
+da lista, se o navegador de pastas mostra itens ocultos e o idioma da
+interface (do sistema, Português ou English). As mudanças valem na hora, menos
+o idioma, que vale na próxima vez que o Arkivo for aberto. Tudo fica em
+`~/.config/arkivo/config.json`; se esse arquivo estiver danificado, o Arkivo
+usa os valores padrão em vez de deixar de abrir.
+
 ## Atalhos de teclado (WinRAR)
 
 | Ação | Atalho |

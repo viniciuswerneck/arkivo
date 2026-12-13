@@ -104,6 +104,15 @@ def get_language() -> str:
         return "en"
 
 
+def apply_language(choice: str) -> bool:
+    """Aplica a preferência de idioma: ``"system"``, ``"pt_BR"`` ou ``"en"``."""
+    global _translation
+    if choice == "system":
+        _translation = setup_gettext()
+        return True
+    return set_language(choice)
+
+
 def set_language(lang: str) -> bool:
     """Define o idioma e recarrega a tradução.
 

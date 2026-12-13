@@ -256,7 +256,8 @@ class WindowSmokeTest(unittest.TestCase):
         # Placeholders continuam desabilitados.
         self.assertEqual(
             self._enabled("wizard", "compare", "favorites", "prefs"),
-            {"wizard": False, "compare": False, "favorites": False, "prefs": False},
+            # Preferências deixou de ser um "futuro" (F12-7).
+            {"wizard": False, "compare": False, "favorites": False, "prefs": True},
         )
 
     def test_search_filters_items(self) -> None:
@@ -756,6 +757,55 @@ class WindowSmokeTest(unittest.TestCase):
         self.window.activate_action("win.show-column", GLib.Variant("s", "inexistente"))
         self.assertNotIn("inexistente", self.window._prefs["visible_columns"])
         self.assertEqual(sorted(self.window._column_keys.values()), sorted(prefs.COLUMN_IDS))
+
+    def _preferences(self):
+        from arkivo.preferences_dialog import PreferencesDialog
+
+        presented: list = []
+        with mock.patch.object(PreferencesDialog, "present", lambda d, *_a: presented.append(d)):
+            self.window.activate_action("win.prefs", None)
+        self.assertEqual(len(presented), 1)
+        return presented[0]
+
+    def test_preferences_apply_now_and_persist(self) -> None:
+        """F12-7: abre pelo menu, a janela muda na hora e a escolha fica gravada."""
+        from arkivo import prefs
+
+        self.assertIn("<Control>comma", self.app.get_accels_for_action("win.prefs"))
+        dialog = self._preferences()
+
+        crc = next(c for c, key in self.window._column_keys.items() if key == "crc")
+        dialog.switches["column:crc"].set_active(False)
+        self.assertFalse(crc.get_visible())
+
+        dialog.switches["large_icons"].set_active(False)
+        self.assertFalse(self.window._large_icons)
+
+        (self.home / ".oculto").write_text("x")
+        self._browse_to(self.home)
+        self.assertNotIn(".oculto", self._names())
+        self.window._browse_listed = False
+        dialog.switches["show_hidden"].set_active(True)
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+        self.assertIn(".oculto", self._names())
+
+        dialog.language_row.set_selected(prefs.LANGUAGES.index("en"))
+
+        saved = prefs.load()  # o que a próxima execução vai ler
+        self.assertFalse(saved["visible_columns"]["crc"])
+        self.assertFalse(saved["large_icons"])
+        self.assertTrue(saved["show_hidden"])
+        self.assertEqual(saved["language"], "en")
+
+        # Uma janela nova (próxima execução) já começa com tudo isso.
+        other = ArkivoWindow(application=self.app)
+        self.addCleanup(other.destroy)
+        other_crc = next(c for c, key in other._column_keys.items() if key == "crc")
+        self.assertFalse(other_crc.get_visible())
+        self.assertFalse(other._large_icons)
+        self.assertTrue(other._show_hidden)
+        reopened = self._preferences()
+        self.assertEqual(reopened.language_row.get_selected(), prefs.LANGUAGES.index("en"))
 
     def test_winrar_shortcuts(self) -> None:
         """F16-11: Alt+F localiza; Alt+P, Alt+L e Alt+Q existem."""

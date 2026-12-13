@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | **6** |
-| 13 | Testes e CI (P1) | 7 | **1** |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **7** |
+| 13 | Testes e CI (P1) | 7 | **2** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **97 (92%)** |
+| **Total** | | **106** | **99 (93%)** |
 
 ---
 
@@ -428,9 +428,16 @@ Regras:
     inglês de todas; catálogo com 334 frases. Teste confere que, em inglês,
     `check_new_name("")` diz "Enter a name.". A saída crua do `rar`/`7z`
     continua como o binário escreve.
-- [ ] **F12-7** Diálogo de Preferências
+- [x] **F12-7** Diálogo de Preferências
   - Aceite: abre pelo menu, persiste entre execuções e a janela reflete a
     mudança sem reiniciar
+  - Feito: `preferences_dialog.py` (`Adw.PreferencesDialog`), em Opções →
+    Preferências e `Ctrl+,`: ícones grandes, colunas, itens ocultos no
+    navegador (novo, `show_hidden`) e idioma (`language`: sistema, pt_BR, en).
+    Ícones, colunas e ocultos mudam na hora; o idioma é aplicado por
+    `i18n.apply_language` no início (`app.main`), antes de qualquer texto —
+    o diálogo avisa que vale na próxima abertura. Teste: abre pela ação,
+    muda cada opção, confere a janela, o config gravado e uma janela nova.
 
 ---
 
@@ -447,9 +454,13 @@ Regras:
     limite 2, cancelar uma sem afetar as outras e workers em threads de
     verdade (barreira). Achado: um histórico com itens que não são objetos
     (`[1, 2]`) **impedia o app de abrir** — agora são ignorados.
-- [ ] **F13-2** Testes de preferências e de i18n
+- [x] **F13-2** Testes de preferências e de i18n
   - Aceite: `tests/test_prefs.py` e `tests/test_i18n.py` existem; a suíte falha
     se a atomicidade ou a migração forem quebradas
+  - Feito: `test_prefs.py` (12 testes) e `test_i18n.py` (troca em execução,
+    preferência de idioma, erros do backend, diretório de locale).
+    Conferido por mutação: gravar sem temporário → 2 erros; tirar a
+    migração → 1 falha.
 - [ ] **F13-3** Testes headless dos diálogos de manutenção
   - Aceite: SFX, reparo e comentário têm cobertura automatizada
 - [ ] **F13-4** Cobertura medida, com piso
@@ -688,3 +699,4 @@ Regras:
 | 2026-12-13 | — | **F16-12**: modo navegador de pastas (sem arquivo aberto, a lista mostra o disco; entrar, subir, abrir, compactar a seleção; fechar volta à pasta do arquivo). 289 testes. |
 | 2026-12-13 | — | **F12-2** e **F12-4**: teste de arquitetura (API privada, GTK fora do backend, `shell=True`) e binários procurados uma vez por sessão (F5 procura de novo). 294 testes. |
 | 2026-12-13 | — | **F12-3** e **F13-1**: concorrência real na fila (limite respeitado; janela segue com 1), histórico atômico; 14 testes da fila; histórico com itens inválidos não derruba mais o app. 304 testes. |
+| 2026-12-13 | — | **F12-7** e **F13-2**: diálogo de Preferências (`Ctrl+,`; ícones, colunas, ocultos, idioma), `test_i18n.py`; testes de preferências conferidos por mutação. 308 testes. |

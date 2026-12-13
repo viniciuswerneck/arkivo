@@ -45,7 +45,7 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | 🗂 **Modo navegador** | ✅ | Sem arquivo aberto, a lista mostra as pastas do computador, como no WinRAR: entre, suba, abra um arquivo compactado ou selecione itens e compacte com `Alt+A` |
 | 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |
 | ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W/I/P/L/Q`, `Del`, `F2`, `Ctrl+F`/`Alt+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
-| ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |
+| ⚙️ **Preferências** | ✅ | `Ctrl+,`: ícones grandes/pequenos, colunas visíveis, itens ocultos no navegador e idioma (Português/English); valem na hora e ficam gravadas |
 | 🎨 **Splash screen** | ✅ | Imagem personalizada na inicialização |
 | 📋 **Fila de tarefas** | ✅ | Extração e criação em fila, painel retrátil, cancelar individual/todas, progresso por tarefa, histórico |
 | 🧩 **Integração Nautilus** | ✅ | Menu de contexto: abrir, extrair aqui, extrair para “nome/”, extrair para… e compactar (extensão detecta a API 3.x/4.x) |

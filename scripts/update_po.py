@@ -389,6 +389,21 @@ ENGLISH = {
     "Item repetido: {name}": "Duplicate item: {name}",
     "Já existe {name}. Escolha outro nome.": "{name} already exists. Choose another name.",
     "O arquivo está vazio.": "The archive is empty.",
+    # Preferências (F12-7).
+    "Idioma do sistema": "System language",
+    "Geral": "General",
+    "Aparência": "Appearance",
+    "Botões maiores na barra de ferramentas": "Larger buttons on the toolbar",
+    "Colunas": "Columns",
+    "O que aparece na lista de itens": "What the item list shows",
+    "Navegador de pastas": "Folder browser",
+    "A lista mostrada quando nenhum arquivo está aberto": "The list shown when no archive is open",
+    "Mostrar itens ocultos": "Show hidden items",
+    "Arquivos e pastas cujo nome começa com ponto": "Files and folders whose name starts with a dot",
+    "Idioma": "Language",
+    "Idioma da interface": "Interface language",
+    "Vale na próxima vez que o Arkivo for aberto": "Takes effect the next time Arkivo is opened",
+    "O idioma muda na próxima vez que o Arkivo for aberto.": "The language changes the next time Arkivo is opened.",
 }
 
 _QUOTED = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*$')

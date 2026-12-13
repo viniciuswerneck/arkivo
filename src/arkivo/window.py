@@ -27,6 +27,7 @@ from .comment_dialog import CommentDialog  # noqa: E402
 from .create_dialog import CreateArchiveDialog  # noqa: E402
 from .extract_dialog import ExtractDialog  # noqa: E402
 from .i18n import _  # noqa: E402
+from .preferences_dialog import PreferencesDialog  # noqa: E402
 from .prefs import DEFAULTS  # noqa: E402
 from .properties_dialog import PropertiesDialog  # noqa: E402
 from .repair_dialog import RepairArchiveDialog  # noqa: E402
@@ -186,7 +187,6 @@ FUTURE_ACTIONS = {
     "wizard": _("Assistente"),
     "compare": _("Comparar arquivos"),
     "favorites": _("Favoritos"),
-    "prefs": _("Preferências"),
 }
 
 
@@ -244,6 +244,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         # pasta do disco, como no WinRAR. A listagem roda numa thread; um
         # resultado cujo marcador não é mais este é descartado.
         self._browse_dir = Path.home()
+        self._show_hidden = bool(self._prefs.get("show_hidden", False))
         self._browse_token: object | None = None
         self._browse_listed = False
 
@@ -293,6 +294,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("shortcuts", self._show_shortcuts)
         self._add_action("about", self._show_about)
         self._add_action("toggle-icons", self._toggle_icons)
+        self._add_action("prefs", self._show_preferences)
         # Recebe o id da coluna ("win.show-column::crc"); sem o tipo do
         # parâmetro, o GTK desativava os itens "Coluna: …" do menu.
         show_column = Gio.SimpleAction.new("show-column", GLib.VariantType.new("s"))
@@ -336,6 +338,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             "win.rename": ["F2"],
             "win.archive-info": ["<Alt>i"],
             "win.find": ["<Control>f", "<Alt>f"],
+            "win.prefs": ["<Control>comma"],
             "win.protect": ["<Alt>p"],
             "win.lock": ["<Alt>l"],
             "win.convert": ["<Alt>q"],
@@ -1013,6 +1016,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             # Preferências de exibição valem com ou sem arquivo aberto.
             "toggle-icons": True,
             "show-column": True,
+            "prefs": True,
             "quit": True,
             "about": True,
             "shortcuts": True,
@@ -1694,10 +1698,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         """Mostra ``folder`` na lista (só quando não há arquivo aberto)."""
         token = object()
         self._browse_token = token
+        show_hidden = self._show_hidden
 
         def worker() -> None:
             try:
-                entries = backend.list_directory(folder)
+                entries = backend.list_directory(folder, show_hidden=show_hidden)
             except backend.ArchiveError as exc:
                 GLib.idle_add(self._on_folder_listed, token, folder, None, str(exc), select)
             else:
@@ -2869,11 +2874,39 @@ class ArkivoWindow(Adw.ApplicationWindow):
         dialog.set_default_response("ok")
         dialog.present(self)
 
-    def _toggle_icons(self) -> None:
-        self._large_icons = not self._large_icons
-        self._prefs["large_icons"] = self._large_icons
+    # ------------------------------------------------ preferências (F12-7)
+    def set_large_icons(self, value: bool) -> None:
+        self._large_icons = value
+        self._prefs["large_icons"] = value
         prefs.save(self._prefs)
         self._apply_toolbar_icon_size()
+
+    def set_column_visible(self, key: str, visible: bool) -> None:
+        if key not in prefs.COLUMN_IDS:
+            return
+        self._prefs["visible_columns"][key] = visible
+        prefs.save(self._prefs)
+        self._apply_column_visibility()
+
+    def set_show_hidden(self, value: bool) -> None:
+        self._show_hidden = value
+        self._prefs["show_hidden"] = value
+        prefs.save(self._prefs)
+        if self._archive is None:
+            self._browse(self._browse_dir)
+
+    def set_language_choice(self, choice: str) -> None:
+        if choice not in prefs.LANGUAGES or choice == self._prefs.get("language"):
+            return
+        self._prefs["language"] = choice
+        prefs.save(self._prefs)
+        self._toast(_("O idioma muda na próxima vez que o Arkivo for aberto."))
+
+    def _show_preferences(self) -> None:
+        PreferencesDialog(self, self._prefs).present(self)
+
+    def _toggle_icons(self) -> None:
+        self.set_large_icons(not self._large_icons)
         self._toast(
             _("Ícones {size}").format(size=_("grandes") if self._large_icons else _("pequenos"))
         )
@@ -2882,14 +2915,12 @@ class ArkivoWindow(Adw.ApplicationWindow):
         key = parameter.get_string()
         if key not in prefs.COLUMN_IDS:
             return
-        visible_map = self._prefs["visible_columns"]
-        visible_map[key] = not visible_map.get(key, True)
-        prefs.save(self._prefs)
-        self._apply_column_visibility()
+        visible = not self._prefs["visible_columns"].get(key, True)
+        self.set_column_visible(key, visible)
         title = next(
             (column.get_title() for column, k in self._column_keys.items() if k == key), key
         )
-        state = _("visível") if visible_map[key] else _("oculta")
+        state = _("visível") if visible else _("oculta")
         self._toast(_("Coluna {name} {state}").format(name=title, state=state))
 
     def _on_close_request(self, *_args) -> bool:

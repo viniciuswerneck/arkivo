@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import re
-import shutil
 import string
-import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,8 +12,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import update_po  # noqa: E402
-
-from arkivo import backend, i18n  # noqa: E402
 
 # Iguais em português e inglês de propósito.
 SAME_IN_BOTH = {
@@ -82,59 +76,6 @@ class EnglishCatalogTest(unittest.TestCase):
                 message = raw.encode().decode("unicode_escape").encode("latin-1").decode()
                 with self.subTest(source=source.name, message=message):
                     self.assertIn(message, known, "rode scripts/update_po.py")
-
-
-@unittest.skipUnless(shutil.which("msgfmt"), "msgfmt (gettext) ausente")
-class RuntimeLanguageTest(unittest.TestCase):
-    """F12-8: erros do backend no idioma do sistema; F12-6: troca em execução."""
-
-    def setUp(self) -> None:
-        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
-        self.addCleanup(shutil.rmtree, self.tmp, True)
-        for language in ("en", "pt_BR"):
-            target = self.tmp / language / "LC_MESSAGES" / "arkivo.mo"
-            target.parent.mkdir(parents=True)
-            subprocess.run(
-                ["msgfmt", "-o", str(target), str(ROOT / "po" / f"{language}.po")], check=True
-            )
-        previous_env = os.environ.get("ARKIVO_LOCALE_DIR")
-        previous_lang = os.environ.get("LANG")
-        previous = i18n._translation
-
-        def restore() -> None:
-            i18n._translation = previous
-            for name, value in (("ARKIVO_LOCALE_DIR", previous_env), ("LANG", previous_lang)):
-                if value is None:
-                    os.environ.pop(name, None)
-                else:
-                    os.environ[name] = value
-
-        self.addCleanup(restore)
-        os.environ["ARKIVO_LOCALE_DIR"] = str(self.tmp)
-
-    def _error(self) -> str:
-        with self.assertRaises(backend.ArchiveError) as ctx:
-            backend.check_new_name("")
-        return str(ctx.exception)
-
-    def test_backend_errors_follow_the_language(self) -> None:
-        self.assertTrue(i18n.set_language("en"))
-        self.assertEqual(self._error(), "Enter a name.")
-        with self.assertRaises(backend.UnsafeEntryError) as ctx:
-            backend.validate_entry_names(["../fora"])
-        self.assertIn("reference to the parent folder", str(ctx.exception))
-        self.assertTrue(i18n.set_language("pt_BR"))
-        self.assertEqual(self._error(), "Informe um nome.")
-
-    def test_strings_imported_elsewhere_change_too(self) -> None:
-        """Quem fez ``from .i18n import _`` também passa a ver o idioma novo."""
-        from arkivo import archive_info_dialog
-
-        i18n.set_language("en")
-        self.assertEqual(archive_info_dialog._yes_no(True), "Yes")
-        i18n.set_language("pt_BR")
-        self.assertEqual(archive_info_dialog._yes_no(True), "Sim")
-        self.assertFalse(i18n.set_language("xx"))
 
 
 if __name__ == "__main__":

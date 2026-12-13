@@ -14,8 +14,8 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import __version__  # noqa: E402
-from .i18n import setup_gettext  # noqa: E402
+from . import __version__, prefs  # noqa: E402
+from .i18n import apply_language, setup_gettext  # noqa: E402
 from .splash import show_splash  # noqa: E402
 from .window import ArkivoWindow  # noqa: E402
 
@@ -282,6 +282,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # GNOME/Ubuntu associam a janela ao .desktop pelo application-id e WM_CLASS.
     # Sem isso o dock mostra o ícone genérico do Python/terminal.
+    # Idioma escolhido nas Preferências (F12-7), antes de criar qualquer texto.
+    apply_language(prefs.load()["language"])
+
     GLib.set_prgname(APP_ID)
     GLib.set_application_name("Arkivo")
     Gtk.Window.set_default_icon_name(APP_ICON)
