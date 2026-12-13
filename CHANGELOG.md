@@ -12,6 +12,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Adicionado
 
+- **Preferências** (`Ctrl+,`): tamanho dos ícones, colunas da lista, itens
+  ocultos no navegador de pastas e idioma da interface (do sistema,
+  Português ou English). Valem na hora e ficam gravadas; o idioma vale na
+  próxima abertura.
 - **Modo navegador de pastas**, como no WinRAR: sem nenhum arquivo aberto, a
   janela mostra as pastas do computador (começando na pasta pessoal). Duplo
   clique entra numa pasta, abre um arquivo compactado ou abre os demais no
