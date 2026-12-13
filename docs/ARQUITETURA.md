@@ -26,7 +26,10 @@ e reutilização por CLI futura.
 | `preferences_dialog.py` | diálogo de Preferências (`Ctrl+,`); avisa a janela por `set_large_icons`, `set_column_visible`, `set_show_hidden`, `set_language_choice` | gravar o config (a janela grava via `prefs.save`) |
 | `archive_info_dialog.py` | diálogo "Informações do arquivo" (`Alt+I`); `info_rows` monta as linhas sem GTK | chamar binários (os dados vêm de `backend.archive_info`) |
 | `app.py` | registra app id, interpreta a linha de comando (`parse_args`, também na instância já aberta via `HANDLES_COMMAND_LINE`), abre arquivo vindo do SO, fila de extrações da CLI | lógica de arquivo |
-| `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |
+| `window.py` | monta a janela (`__init__`, ações, atalhos, CSS), estado dos botões (`_refresh_state`), toasts e erros; junta os mixins abaixo | chamar `subprocess` direto |
+| `window_layout.py` … `window_options.py` | mixins da janela (F12-1), um assunto cada: layout, lista, tarefas, abrir, navegação (inclui o navegador de pastas), ver, comandos, arrastar/adicionar, extrair/testar, opções | criar estado próprio (tudo nasce em `ArkivoWindow.__init__`) |
+| `window_base.py` | interface da janela só para o mypy (`TYPE_CHECKING`): atributos e métodos que um mixin chama em outro | existir em execução (lá os mixins herdam de `object`) |
+| `window_common.py` | auxiliares usados por mais de um mixin (`ARCHIVE_PATTERNS`, `_NestedLevel`) | — |
 | `backend.py` | montar comandos, parsear saída, validar caminhos; descobre os binários uma vez por sessão (`detect_tools`, `refresh=True` no F5) | tocar em widgets |
 | `viewer.py` | cópias de "Ver", detectar edição, gravar de volta, extração para arrastar (`ViewSession`) | tocar em widgets |
 | `extract_dialog.py` | diálogo de destino + sobrescrita | extrair (só coleta a configuração) |

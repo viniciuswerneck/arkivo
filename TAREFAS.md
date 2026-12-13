@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | **7** |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
 | 13 | Testes e CI (P1) | 7 | **2** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **99 (93%)** |
+| **Total** | | **106** | **100 (94%)** |
 
 ---
 
@@ -368,9 +368,22 @@ Regras:
 > Especificação completa em [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §4.
 > Depende da Fase 11 concluída (não refatorar um arquivo que ainda trava a UI).
 
-- [ ] **F12-1** Dividir `window.py` em módulos com responsabilidade única
+- [x] **F12-1** Dividir `window.py` em módulos com responsabilidade única
   - Aceite: `window.py` ≤ 600 linhas, nenhum módulo novo > 400; todos os
     testes existentes passam sem alteração; cada módulo novo tem teste próprio
+  - Feito: 3003 → 541 linhas. Dez mixins (`window_layout`, `_list`,
+    `_tasks`, `_open`, `_navigation`, `_views`, `_commands`, `_dnd`,
+    `_extract`, `_options`; o maior com 384 linhas), mais `window_common`
+    (45) e `window_base` (204). A divisão foi feita pela árvore sintática,
+    copiando cada método sem mudar o texto. Ficaram no `window.py` os
+    métodos que usam nomes que os testes substituem
+    (`_launch_default_app`, `ArchiveInfoDialog`, `ExtractDialog`), e por
+    isso os 308 testes passaram **sem nenhuma alteração**. Tipos: anotar
+    `self: ArkivoWindow` não é aceito pelo mypy (subclasse); os mixins
+    herdam de `window_base.WindowBase` só em `TYPE_CHECKING` (em execução,
+    `object`). Conferido plantando um erro num mixin (o mypy acusa).
+    `tests/test_window_parts.py` tem um teste por módulo novo, incluindo
+    um que garante que tudo que a base declara existe na janela real.
 - [x] **F12-2** Acabar com o uso de API privada do backend
   - Aceite: nenhuma chamada a `_run`/parseadores privados fora de `backend.py`;
     existe API pública `test_archive` com teste
@@ -700,3 +713,4 @@ Regras:
 | 2026-12-13 | — | **F12-2** e **F12-4**: teste de arquitetura (API privada, GTK fora do backend, `shell=True`) e binários procurados uma vez por sessão (F5 procura de novo). 294 testes. |
 | 2026-12-13 | — | **F12-3** e **F13-1**: concorrência real na fila (limite respeitado; janela segue com 1), histórico atômico; 14 testes da fila; histórico com itens inválidos não derruba mais o app. 304 testes. |
 | 2026-12-13 | — | **F12-7** e **F13-2**: diálogo de Preferências (`Ctrl+,`; ícones, colunas, ocultos, idioma), `test_i18n.py`; testes de preferências conferidos por mutação. 308 testes. |
+| 2026-12-13 | — | **F12-1**: `window.py` de 3003 para 541 linhas, em dez mixins (≤ 384 linhas); testes existentes sem alteração; um teste por módulo novo. Fase 12 concluída. 323 testes. |
