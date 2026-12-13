@@ -37,8 +37,8 @@ Regras:
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **3** |
 | 13 | Testes e CI (P1) | 7 | 0 |
-| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **10** |
-| **Total** | | **106** | **92 (87%)** |
+| 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
+| **Total** | | **106** | **93 (88%)** |
 
 ---
 
@@ -587,9 +587,21 @@ Regras:
     RAR, fora de aninhado; Bloquear pede confirmação), Converter em
     Ferramentas, com formatos conforme as ferramentas instaladas. Teste
     garante que nenhum atalho se repete entre ações.
-- [ ] **F16-12** Modo navegador de pastas ⛔ decisão de produto pendente
+- [x] **F16-12** Modo navegador de pastas
   - Aceite: sem arquivo aberto, a lista mostra a pasta atual; dá para subir de
     nível e "Adicionar" com a seleção
+  - Decisão (2026-12-13): fazer, como no WinRAR.
+  - Feito: `backend.list_directory` (sem ocultos nem itens ilegíveis; erro
+    vira `ArchiveError`) e `looks_like_archive` (extensão, volumes `.r01`/
+    `.001` ou assinatura RAR). A janela começa na pasta pessoal; a listagem
+    roda numa thread com marcador, e um resultado atrasado nunca cobre um
+    arquivo aberto ou abrindo. Duplo clique/Enter entra na pasta, abre o
+    compactado no Arkivo ou o resto no aplicativo padrão; `Backspace`/↑ sobe
+    marcando a pasta de onde veio; `F5` relê; a busca filtra a pasta.
+    "Adicionar" com seleção abre o "Novo arquivo" já com os itens e o nome
+    (`relatorio.rar`, ou o nome da pasta para vários). Fechar um arquivo
+    volta para a pasta dele, com ele marcado. Ajuste no caminho: o rótulo
+    de seleção da barra de status contava pelas posições do modelo errado.
 
 ---
 
@@ -653,3 +665,4 @@ Regras:
 | 2026-12-13 | 1.3.0 | **Preparação da 1.3.0**: configuração corrompida não derruba mais o app (F12-5 parcial); catálogo em inglês completo (254 de 272 frases eram cópias do português; o script só traduzia entradas vazias), com teste; versão, CHANGELOG e metainfo. Nova tarefa F12-8 (erros do backend em inglês). 278 testes. |
 | 2026-12-13 | — | **F12-8** e **F12-6**: erros do backend traduzíveis (62 mensagens, todas em inglês) e `_()` que segue o idioma em vigor na hora da chamada. 280 testes. |
 | 2026-12-13 | — | **F12-5**: esquema de preferências v2 com migração e ids estáveis de coluna; corrigido o menu "Coluna: …", que nunca funcionou (ação sem parâmetro). 283 testes. |
+| 2026-12-13 | — | **F16-12**: modo navegador de pastas (sem arquivo aberto, a lista mostra o disco; entrar, subir, abrir, compactar a seleção; fechar volta à pasta do arquivo). 289 testes. |

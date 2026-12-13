@@ -95,6 +95,12 @@ class WindowSmokeTest(unittest.TestCase):
             patch = mock.patch.object(prefs, name, value)
             patch.start()
             self.addCleanup(patch.stop)
+        # O modo navegador (F16-12) começa na pasta pessoal: uma de teste.
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        home = mock.patch.object(Path, "home", return_value=self.home)
+        home.start()
+        self.addCleanup(home.stop)
         self.window = ArkivoWindow(application=self.app)
 
     def tearDown(self) -> None:
@@ -119,10 +125,97 @@ class WindowSmokeTest(unittest.TestCase):
         self._open(archive)
         return archive
 
-    def test_window_starts_empty(self) -> None:
-        self.assertEqual(self.window._store.get_n_items(), 0)
-        self.assertEqual(self.window._stack.get_visible_child_name(), "empty")
+    def test_window_starts_in_folder_browser(self) -> None:
+        """F16-12: sem arquivo aberto, a lista mostra a pasta pessoal."""
+        (self.home / "doc.txt").write_text("x")
+        self.window._browse(self.home)
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+        self.assertEqual(self.window._stack.get_visible_child_name(), "list")
         self.assertEqual(self.window._title.get_title(), "Arkivo")
+        self.assertEqual(self.window._address.get_text(), str(self.home))
+
+    def _browse_to(self, folder: Path) -> None:
+        self.window._browse_listed = False
+        self.window._browse(folder)
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+
+    def _names(self) -> list[str]:
+        return sorted(
+            self.window._filter.get_item(i).name for i in range(self.window._filter.get_n_items())
+        )
+
+    def _position(self, name: str) -> int:
+        for i in range(self.window._filter.get_n_items()):
+            if self.window._filter.get_item(i).name == name:
+                return i
+        raise AssertionError(f"{name} não está na lista: {self._names()}")
+
+    def test_folder_browser_navigation(self) -> None:
+        """F16-12: entrar em pastas, subir (selecionando a anterior) e buscar."""
+        (self.home / "docs").mkdir()
+        (self.home / "docs" / "nota.txt").write_text("x")
+        (self.home / "foto.jpg").write_text("x")
+        self._browse_to(self.home)
+        self.assertEqual(self._names(), ["docs", "foto.jpg"])
+        self.assertTrue(self.window._up_button.get_visible())
+
+        self.window._browse_listed = False
+        self.window._on_row_activated(None, self._position("docs"))
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+        self.assertEqual(self._names(), ["nota.txt"])
+        self.assertEqual(self.window._address.get_text(), str(self.home / "docs"))
+
+        self.window._browse_listed = False
+        self.window._go_up_directory()
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+        self.assertEqual(self.window._browse_dir, self.home)
+        selected = self.window._browse_selection()
+        self.assertEqual(selected, [self.home / "docs"])  # volta com a pasta marcada
+
+        self.window._search_entry.set_text("fot")
+        self.window._apply_archive_filter()
+        self.assertEqual(self._names(), ["foto.jpg"])
+
+    def test_folder_browser_opens_archives_and_returns_on_close(self) -> None:
+        if not backend.detect_tools().can_extract:
+            self.skipTest("nenhum binário de listagem disponível")
+        _make_zip(self.home / "pacote.zip", [("dentro.txt", "x")])
+        self._browse_to(self.home)
+        self.window._on_row_activated(None, self._position("pacote.zip"))
+        self.assertTrue(_pump_until(lambda: self.window._archive is not None))
+        self.assertEqual(self.window._archive, self.home / "pacote.zip")
+        self.assertEqual(self._names(), ["dentro.txt"])
+        # Uma listagem de pasta atrasada não pode cobrir o arquivo aberto.
+        self.window._browse(self.home)
+        _pump_until(lambda: False, timeout=0.3)
+        self.assertEqual(self._names(), ["dentro.txt"])
+
+        self.window._browse_listed = False
+        self.window._close_archive_now()
+        self.assertTrue(_pump_until(lambda: self.window._browse_listed))
+        self.assertEqual(self.window._browse_dir, self.home)
+        self.assertEqual(self.window._browse_selection(), [self.home / "pacote.zip"])
+
+    def test_folder_browser_add_uses_selection(self) -> None:
+        """F16-12: "Adicionar" no navegador cria um arquivo com a seleção."""
+        (self.home / "relatorio.pdf").write_text("x")
+        (self.home / "planilha.ods").write_text("x")
+        self._browse_to(self.home)
+        calls: list = []
+        with mock.patch.object(self.window, "_new_archive", lambda *args: calls.append(args)):
+            self.window._selection.select_item(self._position("relatorio.pdf"), True)
+            self.window.activate_action("win.add", None)
+            self.window._selection.select_all()
+            self.window.activate_action("win.add", None)
+        self.assertEqual(
+            calls[0],
+            (str(self.home / "relatorio.rar"), [str(self.home / "relatorio.pdf")]),
+        )
+        destination, sources = calls[1]
+        self.assertEqual(destination, str(self.home / "home.rar"))  # nome da pasta
+        self.assertEqual(
+            sorted(sources), sorted(str(self.home / n) for n in ("planilha.ods", "relatorio.pdf"))
+        )
 
     def test_load_archive_populates_view(self) -> None:
         if not backend.detect_tools().can_extract:
@@ -143,8 +236,9 @@ class WindowSmokeTest(unittest.TestCase):
             {"add": True, "new": True, "toggle-icons": True, "show-column": True},
         )
         self.assertEqual(
-            self._enabled("view", "find", "extract"),
-            {"view": False, "find": False, "extract": False},
+            self._enabled("view", "find", "extract", "delete"),
+            # Localizar filtra a pasta do modo navegador (F16-12).
+            {"view": False, "find": True, "extract": False, "delete": False},
         )
 
     def test_action_states_with_archive_and_selection(self) -> None:

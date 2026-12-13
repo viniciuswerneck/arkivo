@@ -31,6 +31,13 @@ _(captura de tela do assistente de instalação)_
 
 ## Primeiros passos
 
+- Sem nenhum arquivo aberto, a janela mostra as pastas do computador, como o
+  WinRAR (começa na sua pasta pessoal; itens ocultos ficam de fora).
+  Duplo-clique entra numa pasta, abre um arquivo compactado no Arkivo ou
+  qualquer outro arquivo no aplicativo padrão; `Backspace` ou ↑ sobe um
+  nível. Selecione itens e use **Adicionar** (`Alt+A`) para compactá-los: o
+  nome sugerido é o do item (ou o da pasta, se forem vários). Ao fechar um
+  arquivo, a lista volta para a pasta dele.
 - Abra um arquivo: `arkivo arquivo.rar` ou duplo-clique no gerenciador de arquivos.
 - Crie um arquivo: clique em **Adicionar** (ou `Ctrl+N`).
 - Adicione a um arquivo aberto: **Adicionar** (`Alt+A`) ou arraste arquivos e

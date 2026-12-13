@@ -326,6 +326,7 @@ ENGLISH = {
     "{name} aberto": "{name} opened",
     "Erro ao abrir: {error}": "Error opening: {error}",
     # Mensagens de erro do backend (F12-8).
+    "Não foi possível abrir a pasta {name}: {error}": "Could not open the folder {name}: {error}",
     "Operação cancelada.": "Operation cancelled.",
     "A senha não pode conter quebras de linha.": "The password cannot contain line breaks.",
     "O arquivo está bloqueado e não pode mais ser alterado (só extraído, testado ou convertido).": "The archive is locked and can no longer be changed (only extracted, tested or converted).",

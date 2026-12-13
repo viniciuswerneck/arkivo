@@ -5,6 +5,14 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Modo navegador de pastas**, como no WinRAR: sem nenhum arquivo aberto, a
+  janela mostra as pastas do computador (começando na pasta pessoal). Duplo
+  clique entra numa pasta, abre um arquivo compactado ou abre os demais no
+  aplicativo padrão; `Backspace` sobe; `Alt+A` compacta os itens
+  selecionados. Ao fechar um arquivo, a lista volta para a pasta dele.
+
 ### Corrigido
 
 - **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o

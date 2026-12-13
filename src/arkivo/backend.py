@@ -372,6 +372,62 @@ _ARCHIVE_SUFFIXES = (
 _PART_RE = re.compile(r"\.part\d+$", re.IGNORECASE)
 
 
+_VOLUME_RE = re.compile(r"\.(r\d{2}|\d{3})$", re.IGNORECASE)
+
+
+def looks_like_archive(path: str | os.PathLike[str]) -> bool:
+    """``True`` para nomes de arquivo compactado (ou um RAR pela assinatura).
+
+    Usado pelo modo navegador (F16-12) para decidir se o duplo clique abre o
+    item no Arkivo ou no aplicativo padrão.
+    """
+    target = Path(path)
+    lowered = target.name.lower()
+    if lowered.endswith(_ARCHIVE_SUFFIXES) or _VOLUME_RE.search(lowered):
+        return True
+    try:
+        return target.is_file() and is_rar(target)
+    except OSError:
+        return False
+
+
+def list_directory(folder: str | os.PathLike[str], *, show_hidden: bool = False) -> list[Entry]:
+    """Conteúdo de uma pasta do disco, no mesmo formato dos itens de arquivo.
+
+    Modo navegador (F16-12): sem arquivo aberto, a lista mostra a pasta atual,
+    como no WinRAR. Itens ocultos (``.nome``) ficam de fora por padrão; itens
+    que não dá para ler (link quebrado, sem permissão) são ignorados.
+    """
+    path = Path(folder).expanduser()
+    try:
+        scanner = os.scandir(path)
+    except OSError as exc:
+        raise ArchiveError(
+            _("Não foi possível abrir a pasta {name}: {error}").format(
+                name=path, error=exc.strerror or exc
+            )
+        ) from exc
+    entries: list[Entry] = []
+    with scanner:
+        for item in scanner:
+            if not show_hidden and item.name.startswith("."):
+                continue
+            try:
+                info = item.stat()
+                is_dir = item.is_dir()
+            except OSError:
+                continue
+            entries.append(
+                Entry(
+                    name=item.name,
+                    size=0 if is_dir else info.st_size,
+                    is_dir=is_dir,
+                    mtime=datetime.fromtimestamp(info.st_mtime).strftime("%Y-%m-%d %H:%M"),
+                )
+            )
+    return entries
+
+
 def default_extract_dir(archive: str | os.PathLike[str]) -> Path:
     """Pasta padrão de extração: ao lado do arquivo, com o nome dele.
 

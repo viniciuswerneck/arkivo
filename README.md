@@ -42,6 +42,7 @@ Um *"WinRAR"* de código aberto, feito com **GTK4 + libadwaita**, que orquestra 
 | 🗑 **Excluir / Renomear** | ✅ | `Del` remove e `F2` renomeia itens (pastas com o conteúdo) em RAR, ZIP, 7z e tar sem compressão |
 | 🔍 **Buscar** | ✅ | `Ctrl+F` filtra em tempo real dentro do arquivo |
 | 📁 **Navegar pastas** | ✅ | Duplo clique/Enter entra, **Backspace** / botão ↑ sobe; arquivos compactados dentro de outros abrem na mesma janela |
+| 🗂 **Modo navegador** | ✅ | Sem arquivo aberto, a lista mostra as pastas do computador, como no WinRAR: entre, suba, abra um arquivo compactado ou selecione itens e compacte com `Alt+A` |
 | 👁 **Ver arquivo** | ✅ | `Alt+V` abre no app padrão; editou e salvou? O Arkivo oferece atualizar o arquivo compactado |
 | ⌨️ **Atalhos WinRAR** | ✅ | `Alt+A/E/T/V/W/I/P/L/Q`, `Del`, `F2`, `Ctrl+F`/`Alt+F`, `F5`, `Ctrl+O/N/W/Q`, `Backspace` |
 | ⚙️ **Preferências** | ✅ | Ícones grandes/pequenos, colunas visíveis, geometria da janela (JSON) |

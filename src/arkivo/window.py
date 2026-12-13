@@ -240,6 +240,12 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._current_archive_path: str = ""  # current folder within archive
         self._busy = False
         self._tools = backend.detect_tools()
+        # Modo navegador (F16-12): sem arquivo aberto, a lista mostra esta
+        # pasta do disco, como no WinRAR. A listagem roda numa thread; um
+        # resultado cujo marcador não é mais este é descartado.
+        self._browse_dir = Path.home()
+        self._browse_token: object | None = None
+        self._browse_listed = False
 
         # Initialize notifications
         Notify.init("Arkivo")
@@ -255,6 +261,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._build_ui()
         self._install_accels()
         self._refresh_state()
+        self._browse(self._browse_dir)
         self.connect("close-request", self._on_close_request)
         # Ao voltar para a janela (ex.: depois de salvar no editor), oferece
         # gravar as edições no arquivo, como o WinRAR.
@@ -962,6 +969,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
         has_active_task = any(t.status == "running" for t in tasks)
         can_work = has_archive and not has_active_task
         is_rar = archive is not None and backend.is_rar(archive)
+        browsing = not has_archive
         selection = self._selection.get_selection()
         has_selection = has_archive and selection is not None and selection.get_size() > 0
         has_single_selection = has_archive and selection is not None and selection.get_size() == 1
@@ -981,8 +989,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
             and backend.can_remove_from(archive, self._tools),
             "sfx": not has_active_task and self._tools.rar is not None,
             "close": can_work,
-            "refresh": can_work,
-            "select-all": can_work,
+            "refresh": can_work or (browsing and not has_active_task),
+            "select-all": can_work or browsing,
             "info": can_work and has_single_selection,
             "archive-info": has_archive and self._loading is None,
             "protect": can_work and is_rar and not self._nested and self._tools.rar is not None,
@@ -1000,7 +1008,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             # adiciona a ele (se o formato e as ferramentas permitirem).
             "add": not has_active_task
             and (archive is None or backend.can_add_to(archive, self._tools)),
-            "find": has_archive,
+            "find": True,
             "view": can_work and has_single_selection,
             # Preferências de exibição valem com ou sem arquivo aberto.
             "toggle-icons": True,
@@ -1017,7 +1025,9 @@ class ArkivoWindow(Adw.ApplicationWindow):
                 action.set_enabled(bool(value))
 
         self._update_folder_items()
-        self._stack.set_visible_child_name("list" if has_archive else "empty")
+        self._stack.set_visible_child_name(
+            "list" if has_archive or self._browse_listed else "empty"
+        )
         if archive is not None:
             total = sum(e.size for e in self._entries if not e.is_dir)
             files = sum(1 for e in self._entries if not e.is_dir)
@@ -1040,15 +1050,19 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._update_selection_label()
         else:
             self._title.set_title("Arkivo")
-            self._title.set_subtitle(_("Nenhum arquivo aberto"))
-            self._address.set_text(_("Nenhum arquivo aberto"))
-            self._status_items.set_text(_("Nenhum arquivo aberto"))
-            self._status_selection.set_text("")
-            self._status_message.set_text("")
+            if self._browse_listed:
+                count = self._filter.get_n_items()
+                self._title.set_subtitle(str(self._browse_dir))
+                self._address.set_text(str(self._browse_dir))
+                self._status_items.set_text(f"{count} {_('item') if count == 1 else _('itens')}")
+                self._update_selection_label()
+            else:
+                self._title.set_subtitle(_("Nenhum arquivo aberto"))
+                self._address.set_text(_("Nenhum arquivo aberto"))
+                self._status_items.set_text(_("Nenhum arquivo aberto"))
+                self._status_selection.set_text("")
 
     def _update_selection_label(self) -> None:
-        if self._archive is None:
-            return
         selection = self._selection.get_selection()
         count = selection.get_size() if selection is not None else 0
         if not count:
@@ -1056,7 +1070,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
             return
 
         total = 0
-        for index in range(self._sorted.get_n_items()):
+        # As posições da seleção são as da lista filtrada (pasta/busca).
+        for index in range(self._selection.get_n_items()):
             if not selection.contains(index):
                 continue
             item = self._selection.get_item(index)
@@ -1538,6 +1553,14 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _apply_archive_filter(self) -> None:
         """Apply folder navigation and search filter to the archive entries."""
+        if self._archive is None:
+            # Modo navegador: a lista já é a pasta; só a busca filtra.
+            text = self._search_entry.get_text().lower()
+            self._filter.set_filter(
+                Gtk.CustomFilter.new(lambda item: text in item.name.lower()) if text else None
+            )
+            self._update_address_bar()
+            return
         if not self._archive_root:
             return
 
@@ -1585,8 +1608,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
             # Na raiz de um arquivo aninhado, "subir" volta ao externo.
             self._up_button.set_visible(bool(self._current_archive_path or self._nested))
         else:
-            self._address.set_text(_("Nenhum arquivo aberto"))
-            self._up_button.set_visible(False)
+            self._address.set_text(str(self._browse_dir))
+            self._up_button.set_visible(self._browse_dir.parent != self._browse_dir)
 
     def _on_search_changed(self, _entry) -> None:
         self._apply_archive_filter()
@@ -1594,10 +1617,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _on_row_activated(self, _view, position: int) -> None:
         """Handle double-click / Enter on a row."""
-        if self._archive is None:
-            return
         item = self._filter.get_item(position)
         if item is None:
+            return
+        if self._archive is None:
+            self._open_from_browser(item)
             return
         if item.is_dir:
             # Enter directory
@@ -1617,17 +1641,20 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._search_entry.set_visible(True)
             self._search_entry.grab_focus()
             return True
-        if keyval == Gdk.KEY_BackSpace and (self._current_archive_path or self._nested):
+        browsing = self._archive is None
+        if keyval == Gdk.KEY_BackSpace and (self._current_archive_path or self._nested or browsing):
             self._go_up_directory()
             return True
-        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter) and self._archive is not None:
+        if keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
             selection = self._selection.get_selection()
             if selection and selection.get_size() == 1:
                 for i in range(self._filter.get_n_items()):
                     if selection.contains(i):
                         item = self._filter.get_item(i)
                         if item is not None:
-                            if item.is_dir:
+                            if browsing:
+                                self._open_from_browser(item)
+                            elif item.is_dir:
                                 self._enter_directory(item.name)
                             else:
                                 self._view_file(item.name)
@@ -1645,6 +1672,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _go_up_directory(self) -> None:
         """Sobe uma pasta; na raiz de um arquivo aninhado, volta ao externo."""
+        if self._archive is None:
+            parent = self._browse_dir.parent
+            if parent != self._browse_dir:
+                self._browse(parent, select=self._browse_dir.name)
+            return
         if not self._current_archive_path:
             if self._nested:
                 self._leave_nested()
@@ -1656,6 +1688,75 @@ class ArkivoWindow(Adw.ApplicationWindow):
         else:
             self._current_archive_path = ""
         self._apply_archive_filter()
+
+    # --------------------------------------------- modo navegador (F16-12)
+    def _browse(self, folder: Path, select: str | None = None) -> None:
+        """Mostra ``folder`` na lista (só quando não há arquivo aberto)."""
+        token = object()
+        self._browse_token = token
+
+        def worker() -> None:
+            try:
+                entries = backend.list_directory(folder)
+            except backend.ArchiveError as exc:
+                GLib.idle_add(self._on_folder_listed, token, folder, None, str(exc), select)
+            else:
+                GLib.idle_add(self._on_folder_listed, token, folder, entries, None, select)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_folder_listed(
+        self,
+        token: object,
+        folder: Path,
+        entries: list[backend.Entry] | None,
+        error: str | None,
+        select: str | None,
+    ) -> bool:
+        # Superada por outra navegação, ou um arquivo foi aberto (ou está
+        # abrindo) nesse meio-tempo: a pasta não deve cobrir o arquivo.
+        if token is not self._browse_token or self._archive is not None or self._loading:
+            return False
+        if error is not None or entries is None:
+            self._toast(error or "")
+            return False
+        self._browse_dir = folder
+        self._browse_listed = True
+        self._fill_list(entries)
+        self._apply_archive_filter()
+        if select is not None:
+            for index in range(self._filter.get_n_items()):
+                item = self._filter.get_item(index)
+                if item is not None and item.name == select:
+                    self._selection.select_item(index, True)
+                    self._view.scroll_to(index, None, Gtk.ListScrollFlags.FOCUS, None)
+                    break
+        self._refresh_state()
+        return False
+
+    def _browse_selection(self) -> list[Path]:
+        """Itens selecionados no modo navegador, como caminhos do disco."""
+        if self._archive is not None:
+            return []
+        selection = self._selection.get_selection()
+        paths = []
+        for index in range(self._filter.get_n_items()):
+            if selection is not None and selection.contains(index):
+                item = self._filter.get_item(index)
+                if item is not None:
+                    paths.append(self._browse_dir / item.name)
+        return paths
+
+    def _open_from_browser(self, item: items.EntryItem) -> None:
+        """Duplo clique no navegador: entra na pasta, abre o arquivo compactado
+        no Arkivo ou o resto no aplicativo padrão (como o WinRAR)."""
+        path = self._browse_dir / item.name
+        if item.is_dir:
+            self._browse(path)
+        elif backend.looks_like_archive(path):
+            self.load_archive(path)
+        else:
+            Gtk.FileLauncher.new(Gio.File.new_for_path(str(path))).launch(self, None, None)
 
     def _view_file(self, file_name: str) -> None:
         """Extrai o item numa thread e o abre no aplicativo padrão.
@@ -2023,6 +2124,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
     def _reload(self) -> None:
         """Relê o arquivo aberto mantendo a pasta atual, se ela ainda existir."""
         if self._archive is None:
+            self._browse(self._browse_dir)
             return
         folder = self._current_archive_path
 
@@ -2042,15 +2144,24 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _close_archive_now(self) -> None:
         self._loading = None  # uma abertura em andamento não reabre nada
-        if self._archive is not None:
-            self._views.forget(self._archive)
-            self._forget_password(self._archive)
+        closed = self._archive
+        if closed is not None:
+            self._views.forget(closed)
+            self._forget_password(closed)
         self._archive = None
         self._display = ""
         self._entries = []
+        self._archive_root = []
+        self._current_archive_path = ""
+        self._status_message.set_text("")
         self._store.remove_all()
         self._refresh_state()
         self._update_address_bar()
+        # Como o WinRAR: ao fechar, a lista volta para a pasta do arquivo.
+        if closed is not None:
+            self._browse(closed.parent, select=closed.name)
+        else:
+            self._browse(self._browse_dir)
 
     def _select_all(self) -> None:
         if self._archive is None:
@@ -2144,9 +2255,20 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     # ----------------------------------------------------------- adicionar
     def _add_items(self) -> None:
-        """``Alt+A``: adiciona ao arquivo aberto ou, sem arquivo, cria um novo."""
+        """``Alt+A``: adiciona ao arquivo aberto ou, sem arquivo, cria um novo
+        (no modo navegador, já com os itens selecionados)."""
         if self._archive is None:
-            self._new_archive()
+            sources = self._browse_selection()
+            if not sources:
+                self._new_archive()
+                return
+            if len(sources) == 1:
+                stem = sources[0].name if sources[0].is_dir() else sources[0].stem
+            else:
+                stem = self._browse_dir.name or "arquivo"
+            self._new_archive(
+                str(self._browse_dir / f"{stem}.rar"), [str(path) for path in sources]
+            )
             return
         dialog = Adw.AlertDialog(
             heading=_("Adicionar a {name}").format(name=self._archive.name),

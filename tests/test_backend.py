@@ -1117,6 +1117,43 @@ class ProtectLockConvertTest(_InfoFixture, unittest.TestCase):
         self.assertEqual([p for p in self.tmp.iterdir() if p.name.startswith(".")], [])
 
 
+class FolderBrowserTest(unittest.TestCase):
+    """F16-12: listagem de pastas do disco para o modo navegador."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="arkivo-test-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def test_lists_files_and_folders(self) -> None:
+        (self.tmp / "pasta").mkdir()
+        (self.tmp / "a.txt").write_text("12345")
+        (self.tmp / ".oculto").write_text("x")
+        (self.tmp / "quebrado").symlink_to(self.tmp / "nao-existe")
+        entries = {e.name: e for e in backend.list_directory(self.tmp)}
+        self.assertEqual(set(entries), {"pasta", "a.txt"})  # sem ocultos nem link quebrado
+        self.assertTrue(entries["pasta"].is_dir)
+        self.assertEqual((entries["a.txt"].size, entries["a.txt"].is_dir), (5, False))
+        self.assertRegex(entries["a.txt"].mtime or "", r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+        hidden = {e.name for e in backend.list_directory(self.tmp, show_hidden=True)}
+        self.assertIn(".oculto", hidden)
+
+    def test_missing_folder_is_an_archive_error(self) -> None:
+        with self.assertRaises(backend.ArchiveError):
+            backend.list_directory(self.tmp / "nao-existe")
+
+    def test_looks_like_archive(self) -> None:
+        for name in ("a.zip", "B.RAR", "c.tar.gz", "d.7z", "e.part2.rar", "f.r01", "g.001"):
+            with self.subTest(name):
+                self.assertTrue(backend.looks_like_archive(self.tmp / name))
+        for name in ("nota.txt", "foto.jpg", "sem-extensao"):
+            with self.subTest(name):
+                self.assertFalse(backend.looks_like_archive(self.tmp / name))
+        # RAR sem extensão conhecida: reconhecido pela assinatura.
+        disguised = self.tmp / "instalador.bin"
+        disguised.write_bytes(b"Rar!\x1a\x07\x01\x00" + b"\0" * 16)
+        self.assertTrue(backend.looks_like_archive(disguised))
+
+
 class ImpliedDirsTest(unittest.TestCase):
     def test_folders_only_in_paths_become_entries(self) -> None:
         entries = [
