@@ -10,6 +10,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 - O CI mede a cobertura dos testes e falha abaixo de 70%.
 - O CI testa a leitura de RAR com o `unrar` oficial e arquivos de teste
   prontos, sem precisar (nem redistribuir) o `rar`.
+- O CI instala o `.deb` num Ubuntu 24.04 limpo e abre o app, roda o
+  `install.sh --no-prompt` num HOME vazio e valida o manifesto Flatpak.
 - Os testes do instalador são conferidos por mutação: defeitos plantados numa
   cópia do `install.sh` precisam ser pegos.
 - Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a

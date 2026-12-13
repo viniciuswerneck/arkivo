@@ -36,9 +36,9 @@ Regras:
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 15 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
-| 13 | Testes e CI (P1) | 7 | **6** |
+| 13 | Testes e CI (P1) | 7 | **7** ✅ |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **107** | **104 (97%)** |
+| **Total** | | **107** | **105 (98%)** |
 
 ---
 
@@ -518,9 +518,20 @@ Regras:
     ignorado, `--no-prompt` que ainda pergunta, sem auxiliar fingindo
     `sudo`, typelib bastando sem runtime) e exige que a classe certa falhe;
     um controle confere que a cópia sem defeito passa.
-- [ ] **F13-6** CI mais próximo do usuário real
+- [x] **F13-6** CI mais próximo do usuário real
   - Aceite: o CI instala o `.deb` gerado num contêiner e executa o app;
     valida o manifesto Flatpak; roda `install.sh --no-prompt` em HOME limpo
+  - Feito: o job do pacote instala o `.deb` num `ubuntu:24.04` limpo (só
+    com as dependências que o `control` declara) e abre a janela em Xvfb; a
+    API mais nova que o app usa é da libadwaita 1.5, a do 24.04. O job de
+    testes roda `install.sh --no-prompt` num HOME vazio, valida o `.desktop`
+    instalado, confere metainfo, MIME e tradução e abre o app instalado.
+    `tests/test_flatpak_manifest.py` valida o manifesto sem construir:
+    chaves, app-id igual ao do `.desktop`/metainfo, comando instalado, todo
+    arquivo copiado existe, fontes externas com `sha256` e nada do `rar`.
+    De quebra: o gatilho de push apontava para `main` (o ramo é `master`) e
+    a falta de cota de artefatos da conta deixava o CI vermelho; o envio do
+    artefato agora não reprova o job.
 - [x] **F13-7** Cobrir o caminho RAR sem redistribuir `rar`
   - Aceite: o log do CI mostra os testes de leitura RAR **executando**, não pulados
   - Feito: `tests/fixtures/rar/` traz RAR5 pequenos (84 KB no total;
@@ -765,3 +776,4 @@ Regras:
 | 2026-12-13 | — | **F13-4**: cobertura no CI com piso de 70% (71% sem `rar`, 79% com); corrigido teste instável de senha. |
 | 2026-12-13 | — | **F13-5**: teste de mutação do instalador — cinco defeitos plantados, todos pegos. 335 testes. |
 | 2026-12-13 | — | **F13-7**: RAR de teste em `tests/fixtures/rar`, `unrar` oficial no CI e falha se forem pulados; senha errada do `unrar` 7.x reconhecida. Nova **F11-15** (`unrar-free`). 343 testes. |
+| 2026-12-13 | — | **F13-6**: `.deb` instalado e aberto em `ubuntu:24.04`, `install.sh --no-prompt` em HOME limpo, manifesto Flatpak validado; gatilho de push corrigido para `master`. Fase 13 concluída. 350 testes. |

@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    # O ramo principal é "master" (com "main", push nele não rodava o CI).
+    branches: [master]
   pull_request:
   workflow_dispatch:
 
@@ -43,8 +44,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             python3-gi python3-gi-cairo \
             gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-notify-0.7 \
-            libnotify-bin p7zip-full unrar python3-coverage \
-            xvfb gettext desktop-file-utils shared-mime-info
+            libnotify-bin p7zip-full unrar python3-coverage python3-yaml \
+            xvfb gettext desktop-file-utils shared-mime-info dbus
 
       - name: Validar entrada .desktop
         run: desktop-file-validate data/io.github.arkivo.desktop
@@ -63,6 +64,26 @@ jobs:
         run: |
           python3 -m coverage report
           python3 -m coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: install.sh --no-prompt em HOME limpo
+        # Como um usuário novo: nada em ~/.local, sem perguntas, sem terminal.
+        run: |
+          export HOME="$(mktemp -d)"
+          unset XDG_DATA_HOME XDG_BIN_HOME XDG_CONFIG_HOME
+          ./install.sh --no-prompt </dev/null
+          test -x "$HOME/.local/bin/arkivo"
+          desktop-file-validate "$HOME/.local/share/applications/io.github.arkivo.desktop"
+          test -f "$HOME/.local/share/metainfo/io.github.arkivo.metainfo.xml"
+          test -f "$HOME/.local/share/mime/packages/arkivo.xml"
+          test -f "$HOME/.local/share/locale/en/LC_MESSAGES/arkivo.mo"
+          set +e
+          dbus-run-session -- xvfb-run -a timeout 8 "$HOME/.local/bin/arkivo"
+          code=$?
+          set -e
+          if [ "$code" -ne 124 ]; then
+            echo "o arkivo instalado terminou com código $code" >&2
+            exit 1
+          fi
 
       - name: Smoke test da janela
         run: |
@@ -89,7 +110,30 @@ jobs:
         run: ./scripts/build-deb.sh
       - name: Inspecionar pacote
         run: dpkg-deb --info dist/*.deb && dpkg-deb --contents dist/*.deb
+      - name: Instalar e abrir no Ubuntu 24.04 (contêiner limpo)
+        # Instala o .deb com as dependências que ele declara e abre a janela:
+        # pega dependência faltando no control e API nova demais para o LTS.
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" ubuntu:24.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends \
+              "$(ls /dist/arkivo_*_all.deb | tail -n 1)" xvfb xauth dbus >/dev/null
+            command -v arkivo
+            set +e
+            dbus-run-session -- xvfb-run -a timeout 10 arkivo
+            code=$?
+            set -e
+            if [ "$code" -ne 124 ]; then
+              echo "o arkivo do .deb terminou com código $code" >&2
+              exit 1
+            fi
+            echo "arkivo abriu e seguia rodando após 10 s"
+          '
       - uses: actions/upload-artifact@v4
+        # O pacote já foi testado acima; a falta de cota de artefatos da conta
+        # ("Artifact storage quota has been hit") não deve deixar o CI vermelho.
+        continue-on-error: true
         with:
           name: arkivo-deb
           path: dist/*.deb
