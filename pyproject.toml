@@ -52,3 +52,16 @@ ignore_missing_imports = true
 check_untyped_defs = true
 no_implicit_optional = true
 warn_unused_ignores = true
+
+# Cobertura (F13-4). O CI mede e falha abaixo de fail_under.
+[tool.coverage.run]
+source = ["src/arkivo"]
+branch = true
+# window_base.py só existe para o mypy; __main__.py só chama app.main().
+omit = ["src/arkivo/window_base.py", "src/arkivo/__main__.py"]
+
+[tool.coverage.report]
+# Sem o `rar` (como no CI) a suíte cobre 71%; com ele, 79%.
+fail_under = 70
+skip_covered = true
+sort = "cover"

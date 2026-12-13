@@ -36,9 +36,9 @@ Regras:
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
-| 13 | Testes e CI (P1) | 7 | **3** |
+| 13 | Testes e CI (P1) | 7 | **4** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **101 (95%)** |
+| **Total** | | **106** | **102 (96%)** |
 
 ---
 
@@ -489,8 +489,15 @@ Regras:
     copiado sem o `default.sfx`, gerar SFX falhava com a saída crua do
     `rar`; agora o módulo é procurado também ao lado do binário, e a falta
     dele tem mensagem própria.
-- [ ] **F13-4** Cobertura medida, com piso
+- [x] **F13-4** Cobertura medida, com piso
   - Aceite: o CI mede a cobertura e falha abaixo do piso definido (proposta: 70%)
+  - Feito: o CI roda a suíte com `coverage` (pacote `python3-coverage`) e
+    falha abaixo de 70% (`fail_under` no `pyproject.toml`); o relatório vai
+    para o resumo da execução. Medido: 79% com `rar`, **71% sem** (como no
+    CI, onde 33 testes são pulados) — folga pequena; a F13-7 deve aumentá-la.
+    Medir a cobertura revelou um teste instável (~1 em 8): ele procurava a
+    senha "pw" nos argumentos, e o nome aleatório da pasta temporária às
+    vezes contém "pw". Corrigido com uma senha que não pode aparecer ali.
 - [ ] **F13-5** Testes comportamentais do instalador
   - Aceite: trocar os pacotes Debian/Fedora de lugar no script **quebra** o
     teste; casos `--no-prompt`, "sem auxiliar" e "typelib presente / runtime
@@ -728,3 +735,4 @@ Regras:
 | 2026-12-13 | — | **F12-7** e **F13-2**: diálogo de Preferências (`Ctrl+,`; ícones, colunas, ocultos, idioma), `test_i18n.py`; testes de preferências conferidos por mutação. 308 testes. |
 | 2026-12-13 | — | **F12-1**: `window.py` de 3003 para 541 linhas, em dez mixins (≤ 384 linhas); testes existentes sem alteração; um teste por módulo novo. Fase 12 concluída. 323 testes. |
 | 2026-12-13 | — | **F13-3**: testes dos diálogos de reparo, comentário e SFX, clicando nos botões; corrigidos o trabalho que rodava em diálogo fechado, o reparo com `.rev`, a pasta do `rebuilt.*` e a falta do `default.sfx`. 333 testes. |
+| 2026-12-13 | — | **F13-4**: cobertura no CI com piso de 70% (71% sem `rar`, 79% com); corrigido teste instável de senha. |
