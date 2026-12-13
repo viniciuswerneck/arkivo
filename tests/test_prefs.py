@@ -75,7 +75,7 @@ class PrefsTest(unittest.TestCase):
         self.assertNotIn("estranha", loaded)
 
     def test_version_1_is_migrated(self) -> None:
-        """A 1.3.0 e anteriores guardavam as colunas pelo título em português."""
+        """Até a 1.2.1 as preferências guardavam as colunas pelo título em português."""
         self._write(
             json.dumps(
                 {

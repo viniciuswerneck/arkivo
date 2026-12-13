@@ -2,7 +2,7 @@
 
 > **Fonte da verdade do progresso.** Toda tarefa concluída deve ser marcada aqui
 > **na mesma alteração** que a implementa, junto com o `CHANGELOG.md`.
-> Última atualização: **2026-12-11** · versão atual: **v1.2.1**
+> Última atualização: **2026-12-13** · versão atual: **v1.3.0**
 
 ## Como marcar
 
@@ -791,3 +791,4 @@ Regras:
 | 2026-12-13 | — | **F13-6**: `.deb` instalado e aberto em `ubuntu:24.04`, `install.sh --no-prompt` em HOME limpo, manifesto Flatpak validado; gatilho de push corrigido para `master`. Fase 13 concluída. 350 testes. |
 | 2026-12-13 | — | **F11-15**: `unrar-free` posto de lado (extraía RAR5 "com sucesso" sem gravar nada); 7z sem decodificador RAR explica o que instalar; comentário lido pelo 7z. 357 testes. |
 | 2026-12-13 | — | **F16-11** (em andamento): roteiro `docs/CONFERENCIA_ATALHOS.md` com os 23 atalhos, gerado do código e mantido em sincronia por teste; falta só a conferência no WinRAR. 358 testes. |
+| 2026-12-13 | 1.3.0 | **Release**: paridade com o WinRAR (Fase 16, 11/12), robustez do núcleo (Fase 11), divisão da janela e preferências (Fase 12) e CI endurecido (Fase 13). As entradas que estavam em "Não lançado" entraram na 1.3.0, que ainda não tinha sido publicada. 358 testes, `ruff` e `mypy` limpos. |
