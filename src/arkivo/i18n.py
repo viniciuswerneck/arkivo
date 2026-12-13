@@ -78,11 +78,20 @@ def setup_gettext() -> gettext.NullTranslations:
 # Instância global de tradução
 _translation: gettext.NullTranslations = setup_gettext()
 
-# Função _() para uso no código
-_ = _translation.gettext
 
-# Função ngettext para plurais
-ngettext = _translation.ngettext
+def _(message: str) -> str:
+    """Traduz ``message`` com o idioma em vigor *no momento da chamada*.
+
+    Antes ``_`` era o ``gettext`` do idioma carregado na importação: quem
+    fazia ``from .i18n import _`` ficava preso a ele, e :func:`set_language`
+    não tinha efeito nesses módulos.
+    """
+    return _translation.gettext(message)
+
+
+def ngettext(singular: str, plural: str, n: int) -> str:
+    """Plural no idioma em vigor no momento da chamada."""
+    return _translation.ngettext(singular, plural, n)
 
 
 def get_language() -> str:
@@ -104,7 +113,7 @@ def set_language(lang: str) -> bool:
     Returns:
         True se o idioma foi alterado com sucesso.
     """
-    global _translation, _
+    global _translation
     if lang not in {"pt_BR", "en"}:
         return False
 
@@ -116,7 +125,6 @@ def set_language(lang: str) -> bool:
             languages=[lang],
             fallback=True,
         )
-        _ = _translation.gettext
         # Atualiza variável de ambiente para subprocessos
         os.environ["LANG"] = f"{lang}.UTF-8"
         return True

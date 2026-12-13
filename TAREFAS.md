@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | 0 |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **2** |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **10** |
-| **Total** | | **106** | **89 (84%)** |
+| **Total** | | **106** | **91 (86%)** |
 
 ---
 
@@ -388,16 +388,28 @@ Regras:
     a janela; agora cada valor inválido volta ao padrão, e a gravação é
     atômica (temporário + `os.replace`, falha vira aviso no log). Testes em
     `tests/test_prefs.py`. **Falta:** migração de versão do esquema.
-- [ ] **F12-6** Fazer o idioma realmente mudar
+- [x] **F12-6** Fazer o idioma realmente mudar
   - Aceite: um teste troca o idioma em tempo de execução e verifica que uma
     string já importada por outro módulo passa a ser traduzida — ou a API morta
     é removida e não resta chamador
-- [ ] **F12-8** Mensagens de erro do backend traduzíveis
+  - Feito: `i18n._` e `ngettext` viraram funções que consultam a tradução em
+    vigor na hora da chamada (antes eram o `gettext` do idioma carregado na
+    importação). `RuntimeLanguageTest` troca en ↔ pt_BR e confere frases de
+    `archive_info_dialog` e do backend. Textos já desenhados em widgets só
+    mudam ao recriar a janela (fica para o diálogo de Preferências, F12-7).
+- [x] **F12-8** Mensagens de erro do backend traduzíveis
   - Achado na 1.3.0: a interface em inglês está completa, mas as ~70
     mensagens de erro de `backend.py` (senha incorreta, arquivo bloqueado...)
     continuam só em português, porque o backend não usa `_()`.
   - Aceite: com o sistema em inglês, um erro do backend aparece em inglês;
     `backend.py` continua sem importar GTK
+  - Feito: 62 mensagens do `backend.py` passaram por `_()` (f-strings viraram
+    `_("… {path}").format(...)`; o "excluir/renomear" de curinga virou duas
+    frases completas, para traduzir direito), incluindo os motivos de entrada
+    insegura e as classes `CancelledError`/`PasswordError`. Tradução em
+    inglês de todas; catálogo com 334 frases. Teste confere que, em inglês,
+    `check_new_name("")` diz "Enter a name.". A saída crua do `rar`/`7z`
+    continua como o binário escreve.
 - [ ] **F12-7** Diálogo de Preferências
   - Aceite: abre pelo menu, persiste entre execuções e a janela reflete a
     mudança sem reiniciar
@@ -635,3 +647,4 @@ Regras:
 | 2026-12-11 | — | **F16-10**: `Alt+I` mostra as informações do arquivo inteiro; 7z com vários itens volta a ser sólido. 257 testes. |
 | 2026-12-11 | — | **F16-11** (em andamento): `Alt+F`, Proteger (`Alt+P`), Bloquear (`Alt+L`, mantendo o registro de recuperação) e Converter (`Alt+Q`, mantendo a senha). Falta conferir os atalhos numa instalação real do WinRAR. 267 testes. |
 | 2026-12-13 | 1.3.0 | **Preparação da 1.3.0**: configuração corrompida não derruba mais o app (F12-5 parcial); catálogo em inglês completo (254 de 272 frases eram cópias do português; o script só traduzia entradas vazias), com teste; versão, CHANGELOG e metainfo. Nova tarefa F12-8 (erros do backend em inglês). 278 testes. |
+| 2026-12-13 | — | **F12-8** e **F12-6**: erros do backend traduzíveis (62 mensagens, todas em inglês) e `_()` que segue o idioma em vigor na hora da chamada. 280 testes. |

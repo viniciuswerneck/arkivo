@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Arkivo 1.3.0\n"
 "Report-Msgid-Bugs-To: https://github.com/viniciuswerneck/arkivo/issues\n"
-"POT-Creation-Date: 2026-12-13 14:29-0300\n"
+"POT-Creation-Date: 2026-12-13 16:10-0300\n"
 "PO-Revision-Date: 2026-10-30 11:32-0300\n"
 "Last-Translator: WerneckLab <contato@werneck.dev.br>\n"
 "Language-Team: Portuguese <pt_BR@li.org>\n"
@@ -102,6 +102,312 @@ msgstr "Informações do arquivo"
 #: src/arkivo/properties_dialog.py:25
 msgid "Fechar"
 msgstr "Fechar"
+
+#: src/arkivo/backend.py:61
+msgid "Operação cancelada."
+msgstr "Operação cancelada."
+
+#: src/arkivo/backend.py:68 src/arkivo/window.py:1478 src/arkivo/window.py:1682
+msgid "Senha incorreta ou ausente."
+msgstr "Senha incorreta ou ausente."
+
+#: src/arkivo/backend.py:115
+msgid "A senha não pode conter quebras de linha."
+msgstr "A senha não pode conter quebras de linha."
+
+#: src/arkivo/backend.py:147
+msgid ""
+"O arquivo está bloqueado e não pode mais ser alterado (só extraído, testado "
+"ou convertido)."
+msgstr ""
+"O arquivo está bloqueado e não pode mais ser alterado (só extraído, testado "
+"ou convertido)."
+
+#: src/arkivo/backend.py:165
+msgid "nome vazio"
+msgstr "nome vazio"
+
+#: src/arkivo/backend.py:167
+msgid "nome contém byte nulo"
+msgstr "nome contém byte nulo"
+
+#: src/arkivo/backend.py:171
+msgid "caminho UNC absoluto"
+msgstr "caminho UNC absoluto"
+
+#: src/arkivo/backend.py:173
+msgid "caminho absoluto"
+msgstr "caminho absoluto"
+
+#: src/arkivo/backend.py:175
+msgid "caminho absoluto de unidade"
+msgstr "caminho absoluto de unidade"
+
+#: src/arkivo/backend.py:179
+msgid "referência ao diretório pai ('..')"
+msgstr "referência ao diretório pai ('..')"
+
+#: src/arkivo/backend.py:194
+#, python-brace-format
+msgid "Entrada recusada ({reason}): {name}"
+msgstr "Entrada recusada ({reason}): {name}"
+
+#: src/arkivo/backend.py:251 src/arkivo/backend.py:310
+#: src/arkivo/backend.py:704 src/arkivo/backend.py:1224
+#: src/arkivo/backend.py:1359 src/arkivo/backend.py:1383
+#: src/arkivo/backend.py:1438 src/arkivo/backend.py:1486
+#: src/arkivo/backend.py:1594 src/arkivo/backend.py:1692
+#: src/arkivo/backend.py:1743
+#, python-brace-format
+msgid "Arquivo não encontrado: {path}"
+msgstr "Arquivo não encontrado: {path}"
+
+#: src/arkivo/backend.py:279
+msgid "Instale 'unrar' ou '7z' para listar arquivos."
+msgstr "Instale 'unrar' ou '7z' para listar arquivos."
+
+#: src/arkivo/backend.py:351
+msgid "Instale 'unrar' ou '7z' para extrair arquivos."
+msgstr "Instale 'unrar' ou '7z' para extrair arquivos."
+
+#: src/arkivo/backend.py:457
+#, python-brace-format
+msgid "Não foi possível achar um nome livre para {name}"
+msgstr "Não foi possível achar um nome livre para {name}"
+
+#: src/arkivo/backend.py:498 src/arkivo/backend.py:1867
+msgid "Nenhum item informado para compactar."
+msgstr "Nenhum item informado para compactar."
+
+#: src/arkivo/backend.py:510 src/arkivo/backend.py:877
+#: src/arkivo/backend.py:1497 src/arkivo/backend.py:1878
+#, python-brace-format
+msgid "Item não encontrado: {item}"
+msgstr "Item não encontrado: {item}"
+
+#: src/arkivo/backend.py:516
+#, python-brace-format
+msgid ""
+"O arquivo seria criado dentro de {name}, que vai ser apagada. Escolha outro "
+"destino."
+msgstr ""
+"O arquivo seria criado dentro de {name}, que vai ser apagada. Escolha outro "
+"destino."
+
+#: src/arkivo/backend.py:574
+msgid "O formato tar não suporta senha. Use 7z, ZIP ou RAR."
+msgstr "O formato tar não suporta senha. Use 7z, ZIP ou RAR."
+
+#: src/arkivo/backend.py:577
+msgid "O formato tar não pode ser dividido em volumes."
+msgstr "O formato tar não pode ser dividido em volumes."
+
+#: src/arkivo/backend.py:579
+msgid "O tamanho do volume precisa ser maior que zero."
+msgstr "O tamanho do volume precisa ser maior que zero."
+
+#: src/arkivo/backend.py:581
+msgid "Arquivo sólido só se aplica a RAR (o 7z já é sólido)."
+msgstr "Arquivo sólido só se aplica a RAR (o 7z já é sólido)."
+
+#: src/arkivo/backend.py:584
+msgid "Registro de recuperação só existe em RAR."
+msgstr "Registro de recuperação só existe em RAR."
+
+#: src/arkivo/backend.py:586 src/arkivo/backend.py:1762
+msgid "O registro de recuperação vai de 1% a 100%."
+msgstr "O registro de recuperação vai de 1% a 100%."
+
+#: src/arkivo/backend.py:589
+msgid "Só RAR e 7z criptografam os nomes dos arquivos."
+msgstr "Só RAR e 7z criptografam os nomes dos arquivos."
+
+#: src/arkivo/backend.py:591
+msgid "Criptografar os nomes exige uma senha."
+msgstr "Criptografar os nomes exige uma senha."
+
+#: src/arkivo/backend.py:609
+msgid "O binário 'rar' não está instalado (necessário para criar RAR)."
+msgstr "O binário 'rar' não está instalado (necessário para criar RAR)."
+
+#: src/arkivo/backend.py:623 src/arkivo/backend.py:1529
+#: src/arkivo/backend.py:1615 src/arkivo/backend.py:1708
+msgid "O binário '7z' não está instalado."
+msgstr "O binário '7z' não está instalado."
+
+#: src/arkivo/backend.py:654
+msgid ""
+"Há itens com o mesmo nome em pastas diferentes; renomeie um deles ou crie o "
+"arquivo em duas etapas."
+msgstr ""
+"Há itens com o mesmo nome em pastas diferentes; renomeie um deles ou crie o "
+"arquivo em duas etapas."
+
+#: src/arkivo/backend.py:717
+#, python-brace-format
+msgid "Arquivo corrompido: {error}"
+msgstr "Arquivo corrompido: {error}"
+
+#: src/arkivo/backend.py:727
+msgid "Instale 'unrar' ou '7z' para testar arquivos."
+msgstr "Instale 'unrar' ou '7z' para testar arquivos."
+
+#: src/arkivo/backend.py:793
+#, python-brace-format
+msgid "Não foi possível abrir o arquivo: {error}"
+msgstr "Não foi possível abrir o arquivo: {error}"
+
+#: src/arkivo/backend.py:807
+#, python-brace-format
+msgid "Arquivo tar corrompido: {error}"
+msgstr "Arquivo tar corrompido: {error}"
+
+#: src/arkivo/backend.py:864
+#, python-brace-format
+msgid "Falha ao extrair: {error}"
+msgstr "Falha ao extrair: {error}"
+
+#: src/arkivo/backend.py:904
+#, python-brace-format
+msgid "Falha ao criar o arquivo: {error}"
+msgstr "Falha ao criar o arquivo: {error}"
+
+#: src/arkivo/backend.py:990
+#, python-brace-format
+msgid "Comando falhou (código {code})."
+msgstr "Comando falhou (código {code})."
+
+#: src/arkivo/backend.py:1144
+msgid "Não foi possível abrir o arquivo."
+msgstr "Não foi possível abrir o arquivo."
+
+#: src/arkivo/backend.py:1363
+msgid "O binário 'rar' não está instalado (necessário para reparar)."
+msgstr "O binário 'rar' não está instalado (necessário para reparar)."
+
+#: src/arkivo/backend.py:1392 src/arkivo/backend.py:1402
+msgid "Não foi possível ler o comentário."
+msgstr "Não foi possível ler o comentário."
+
+#: src/arkivo/backend.py:1405
+msgid "Instale 'rar' ou 'unrar' para ler comentários."
+msgstr "Instale 'rar' ou 'unrar' para ler comentários."
+
+#: src/arkivo/backend.py:1442 src/arkivo/backend.py:1606
+#: src/arkivo/backend.py:1706 src/arkivo/backend.py:1748
+#: src/arkivo/backend.py:1871
+msgid "O binário 'rar' não está instalado."
+msgstr "O binário 'rar' não está instalado."
+
+#: src/arkivo/backend.py:1489
+msgid ""
+"Não é possível adicionar itens a um tar comprimido. Crie um novo arquivo."
+msgstr ""
+"Não é possível adicionar itens a um tar comprimido. Crie um novo arquivo."
+
+#: src/arkivo/backend.py:1494
+msgid "Nenhum item informado para adicionar."
+msgstr "Nenhum item informado para adicionar."
+
+#: src/arkivo/backend.py:1499
+msgid "Não é possível adicionar um arquivo a ele mesmo."
+msgstr "Não é possível adicionar um arquivo a ele mesmo."
+
+#: src/arkivo/backend.py:1509
+msgid "O binário 'rar' não está instalado (necessário para alterar RAR)."
+msgstr "O binário 'rar' não está instalado (necessário para alterar RAR)."
+
+#: src/arkivo/backend.py:1552
+#, python-brace-format
+msgid "Item repetido: {name}"
+msgstr "Item repetido: {name}"
+
+#: src/arkivo/backend.py:1596 src/arkivo/backend.py:1601
+msgid "Nenhum item especificado para remover."
+msgstr "Nenhum item especificado para remover."
+
+#: src/arkivo/backend.py:1616
+msgid "Este formato não permite excluir itens (só ZIP, 7z, tar e RAR)."
+msgstr "Este formato não permite excluir itens (só ZIP, 7z, tar e RAR)."
+
+#: src/arkivo/backend.py:1652
+#, python-brace-format
+msgid ""
+"Não é possível renomear “{pattern}” num RAR sem alcançar também “{hit}”: o "
+"rar trata * e ? como curinga."
+msgstr ""
+"Não é possível renomear “{pattern}” num RAR sem alcançar também “{hit}”: o "
+"rar trata * e ? como curinga."
+
+#: src/arkivo/backend.py:1657
+#, python-brace-format
+msgid ""
+"Não é possível excluir “{pattern}” num RAR sem alcançar também “{hit}”: o "
+"rar trata * e ? como curinga."
+msgstr ""
+"Não é possível excluir “{pattern}” num RAR sem alcançar também “{hit}”: o "
+"rar trata * e ? como curinga."
+
+#: src/arkivo/backend.py:1668
+msgid "Informe um nome."
+msgstr "Informe um nome."
+
+#: src/arkivo/backend.py:1670
+msgid "O nome não pode conter “/” ou “\\”."
+msgstr "O nome não pode conter “/” ou “\\”."
+
+#: src/arkivo/backend.py:1695
+msgid "Nenhum item especificado para renomear."
+msgstr "Nenhum item especificado para renomear."
+
+#: src/arkivo/backend.py:1709
+msgid "Este formato não permite renomear itens (só ZIP, 7z, tar e RAR)."
+msgstr "Este formato não permite renomear itens (só ZIP, 7z, tar e RAR)."
+
+#: src/arkivo/backend.py:1714
+#, python-brace-format
+msgid "“{name}” não está no arquivo."
+msgstr "“{name}” não está no arquivo."
+
+#: src/arkivo/backend.py:1718
+#, python-brace-format
+msgid "Já existe um item chamado “{name}” nesta pasta."
+msgstr "Já existe um item chamado “{name}” nesta pasta."
+
+#: src/arkivo/backend.py:1724
+msgid "Num RAR, o novo nome não pode ter * ou ? (o rar os trata como curinga)."
+msgstr ""
+"Num RAR, o novo nome não pode ter * ou ? (o rar os trata como curinga)."
+
+#: src/arkivo/backend.py:1745
+msgid "Só arquivos RAR podem ser protegidos ou bloqueados."
+msgstr "Só arquivos RAR podem ser protegidos ou bloqueados."
+
+#: src/arkivo/backend.py:1814
+#, python-brace-format
+msgid "Formato desconhecido: {fmt}"
+msgstr "Formato desconhecido: {fmt}"
+
+#: src/arkivo/backend.py:1816
+msgid "O destino é o próprio arquivo."
+msgstr "O destino é o próprio arquivo."
+
+#: src/arkivo/backend.py:1818
+#, python-brace-format
+msgid "Já existe {name}. Escolha outro nome."
+msgstr "Já existe {name}. Escolha outro nome."
+
+#: src/arkivo/backend.py:1821
+msgid "O arquivo está vazio."
+msgstr "O arquivo está vazio."
+
+#: src/arkivo/backend.py:1828
+msgid ""
+"O arquivo tem senha e o formato tar não suporta senha. Escolha 7z, ZIP ou "
+"RAR."
+msgstr ""
+"O arquivo tem senha e o formato tar não suporta senha. Escolha 7z, ZIP ou "
+"RAR."
 
 #: src/arkivo/comment_dialog.py:26
 msgid "Comentário do arquivo"
@@ -908,10 +1214,6 @@ msgstr "OK"
 msgid "Conferindo a senha…"
 msgstr "Conferindo a senha…"
 
-#: src/arkivo/window.py:1478 src/arkivo/window.py:1682
-msgid "Senha incorreta ou ausente."
-msgstr "Senha incorreta ou ausente."
-
 #: src/arkivo/window.py:1482 src/arkivo/window.py:1684
 #: src/arkivo/window.py:1695
 #, python-brace-format
@@ -947,7 +1249,11 @@ msgid ""
 "está em:\n"
 "{path}\n"
 "Copie-a antes de fechar o arquivo."
-msgstr "Não é possível atualizar {name} (formato ou ferramenta). A cópia editada está em:\n{path}\nCopie-a antes de fechar o arquivo."
+msgstr ""
+"Não é possível atualizar {name} (formato ou ferramenta). A cópia editada "
+"está em:\n"
+"{path}\n"
+"Copie-a antes de fechar o arquivo."
 
 #: src/arkivo/window.py:1830
 msgid "Lendo informações…"
@@ -976,7 +1282,10 @@ msgid ""
 "Depois de bloqueado, {name} não pode mais ser alterado: não será possível "
 "adicionar, excluir, renomear, comentar nem proteger. Isso não pode ser "
 "desfeito."
-msgstr "Depois de bloqueado, {name} não pode mais ser alterado: não será possível adicionar, excluir, renomear, comentar nem proteger. Isso não pode ser desfeito."
+msgstr ""
+"Depois de bloqueado, {name} não pode mais ser alterado: não será possível "
+"adicionar, excluir, renomear, comentar nem proteger. Isso não pode ser "
+"desfeito."
 
 #: src/arkivo/window.py:1922
 msgid "Bloquear"
@@ -1196,9 +1505,6 @@ msgstr ""
 
 #~ msgid "Adicionar ao arquivo (Fase 2)"
 #~ msgstr "Adicionar ao arquivo (Fase 2)"
-
-#~ msgid "Não foi possível abrir o arquivo"
-#~ msgstr "Não foi possível abrir o arquivo"
 
 #~ msgid "Novo arquivo (Fase 2)"
 #~ msgstr "Novo arquivo (Fase 2)"

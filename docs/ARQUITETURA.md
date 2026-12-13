@@ -107,7 +107,12 @@ clique → escolher pasta → _start_extract()
 
 - `ArchiveError` carrega as últimas 8 linhas da saída do binário (mensagem útil,
   sem stack trace para o usuário).
-- Código de saída ≠ 0 → erro; cancelamento → `ArchiveError("Operação cancelada.")`.
+- Código de saída ≠ 0 → erro; cancelamento → `CancelledError` ("Operação cancelada.").
+- As mensagens do backend passam por `_()` (`i18n.py` não importa GTK), então
+  aparecem no idioma do sistema. A saída crua dos binários (`rar`, `7z`) não é
+  traduzida.
+- `i18n._()` consulta a tradução **na hora da chamada**: `set_language()` vale
+  também para módulos que já fizeram `from .i18n import _`.
 - UI: `Adw.MessageDialog` para falhas, `Adw.Toast` para sucesso.
 
 ## 7. Segurança

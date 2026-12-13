@@ -5,6 +5,14 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Mensagens de erro em português com o sistema em inglês**: os erros do
+  motor (arquivo não encontrado, arquivo bloqueado, senha, formato que não
+  permite excluir...) agora seguem o idioma do sistema.
+- **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
+  importado a função de tradução.
+
 ## [1.3.0] — 2026-12-13
 
 Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).

@@ -22,6 +22,8 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 
+from .i18n import _
+
 UNRAR = "unrar"
 RAR = "rar"
 SEVENZIP = "7z"
@@ -56,14 +58,14 @@ class CancelledError(ArchiveError):
     """O usuário cancelou a operação."""
 
     def __init__(self) -> None:
-        super().__init__("Operação cancelada.")
+        super().__init__(_("Operação cancelada."))
 
 
 class PasswordError(ArchiveError):
     """Senha ausente ou incorreta (a interface pede de novo)."""
 
     def __init__(self, detail: str = "") -> None:
-        super().__init__("Senha incorreta ou ausente.")
+        super().__init__(_("Senha incorreta ou ausente."))
         self.detail = detail
 
 
@@ -110,7 +112,7 @@ def _sevenzip_write_password(password: str | None) -> tuple[list[str], str | Non
 
 def _password_line(password: str) -> str:
     if any(ch in password for ch in "\r\n\0"):
-        raise ArchiveError("A senha não pode conter quebras de linha.")
+        raise ArchiveError(_("A senha não pode conter quebras de linha."))
     return password + "\n"
 
 
@@ -141,8 +143,10 @@ def _failure(text: str, default: str) -> ArchiveError:
         return PasswordError(text.strip().splitlines()[-1] if text.strip() else "")
     if "locked archive" in text.lower():
         return ArchiveError(
-            "O arquivo está bloqueado e não pode mais ser alterado "
-            "(só extraído, testado ou convertido)."
+            _(
+                "O arquivo está bloqueado e não pode mais ser alterado "
+                "(só extraído, testado ou convertido)."
+            )
         )
     return ArchiveError(default)
 
@@ -158,21 +162,21 @@ def unsafe_entry_reason(name: str) -> str | None:
     criados no Windows usam barra invertida.
     """
     if not name:
-        return "nome vazio"
+        return _("nome vazio")
     if "\x00" in name:
-        return "nome contém byte nulo"
+        return _("nome contém byte nulo")
 
     normalized = name.replace("\\", "/")
     if normalized.startswith("//"):
-        return "caminho UNC absoluto"
+        return _("caminho UNC absoluto")
     if normalized.startswith("/"):
-        return "caminho absoluto"
+        return _("caminho absoluto")
     if _WINDOWS_DRIVE_RE.match(normalized):
-        return "caminho absoluto de unidade"
+        return _("caminho absoluto de unidade")
 
     parts = [part for part in normalized.split("/") if part not in ("", ".")]
     if any(part == ".." for part in parts):
-        return "referência ao diretório pai ('..')"
+        return _("referência ao diretório pai ('..')")
     return None
 
 
@@ -186,7 +190,9 @@ def validate_entry_names(names: Iterable[str]) -> None:
     for name in names:
         reason = unsafe_entry_reason(name)
         if reason is not None:
-            raise UnsafeEntryError(f"Entrada recusada ({reason}): {name!r}")
+            raise UnsafeEntryError(
+                _("Entrada recusada ({reason}): {name}").format(reason=reason, name=repr(name))
+            )
 
 
 # Política de sobrescrita na extração (F16-2).
@@ -242,7 +248,7 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
     """Lista o conteúdo de um arquivo compactado."""
     path = Path(archive).expanduser()
     if not path.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {path}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=path))
 
     if _tar_compression(path):
         return _list_tar(path)
@@ -270,7 +276,7 @@ def list_entries(archive: str | os.PathLike[str], password: str | None = None) -
     if tools.sevenzip:
         return _list_with_7z(tools.sevenzip, path, password)
 
-    raise ArchiveError(error or "Instale 'unrar' ou '7z' para listar arquivos.")
+    raise ArchiveError(error or _("Instale 'unrar' ou '7z' para listar arquivos."))
 
 
 def extract(
@@ -301,7 +307,7 @@ def extract(
     src = Path(archive).expanduser()
     dest = Path(destination).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
 
     if validate:
         if members:
@@ -342,7 +348,7 @@ def extract(
         if members:
             cmd.extend(members)
     else:
-        raise ArchiveError("Instale 'unrar' ou '7z' para extrair arquivos.")
+        raise ArchiveError(_("Instale 'unrar' ou '7z' para extrair arquivos."))
 
     _run(cmd, on_progress=on_progress, cancel=cancel, stdin_text=stdin_text)
 
@@ -448,7 +454,7 @@ def _free_name(path: Path) -> Path:
         candidate = path.with_name(f"{stem}({index}){suffix}")
         if not candidate.exists() and not candidate.is_symlink():
             return candidate
-    raise ArchiveError(f"Não foi possível achar um nome livre para {path.name}")
+    raise ArchiveError(_("Não foi possível achar um nome livre para {name}").format(name=path.name))
 
 
 def create_archive(
@@ -489,7 +495,7 @@ def create_archive(
     target = Path(archive).expanduser().resolve()
     items = [Path(s).expanduser().resolve() for s in sources]
     if not items:
-        raise ArchiveError("Nenhum item informado para compactar.")
+        raise ArchiveError(_("Nenhum item informado para compactar."))
     fmt = fmt.lower()
     _check_create_options(
         fmt,
@@ -501,13 +507,15 @@ def create_archive(
     )
     for item in items:
         if not item.exists():
-            raise ArchiveError(f"Item não encontrado: {item}")
+            raise ArchiveError(_("Item não encontrado: {item}").format(item=item))
     if delete_sources:
         for item in items:
             if item.is_dir() and target.is_relative_to(item):
                 raise ArchiveError(
-                    f"O arquivo seria criado dentro de {item.name}, que vai ser apagada. "
-                    "Escolha outro destino."
+                    _(
+                        "O arquivo seria criado dentro de {name}, que vai ser apagada. "
+                        "Escolha outro destino."
+                    ).format(name=item.name)
                 )
 
     tar_compression = _TAR_FORMATS.get(fmt)
@@ -563,24 +571,24 @@ def _check_create_options(
     """Recusa combinações que o formato não suporta (melhor do que ignorar)."""
     is_tar = fmt in _TAR_FORMATS
     if is_tar and password:
-        raise ArchiveError("O formato tar não suporta senha. Use 7z, ZIP ou RAR.")
+        raise ArchiveError(_("O formato tar não suporta senha. Use 7z, ZIP ou RAR."))
     if volume_size is not None:
         if is_tar:
-            raise ArchiveError("O formato tar não pode ser dividido em volumes.")
+            raise ArchiveError(_("O formato tar não pode ser dividido em volumes."))
         if volume_size < 1:
-            raise ArchiveError("O tamanho do volume precisa ser maior que zero.")
+            raise ArchiveError(_("O tamanho do volume precisa ser maior que zero."))
     if solid and fmt != "rar":
-        raise ArchiveError("Arquivo sólido só se aplica a RAR (o 7z já é sólido).")
+        raise ArchiveError(_("Arquivo sólido só se aplica a RAR (o 7z já é sólido)."))
     if recovery_percent:
         if fmt != "rar":
-            raise ArchiveError("Registro de recuperação só existe em RAR.")
+            raise ArchiveError(_("Registro de recuperação só existe em RAR."))
         if not 1 <= recovery_percent <= 100:
-            raise ArchiveError("O registro de recuperação vai de 1% a 100%.")
+            raise ArchiveError(_("O registro de recuperação vai de 1% a 100%."))
     if encrypt_names:
         if fmt not in ("rar", "7z"):
-            raise ArchiveError("Só RAR e 7z criptografam os nomes dos arquivos.")
+            raise ArchiveError(_("Só RAR e 7z criptografam os nomes dos arquivos."))
         if not password:
-            raise ArchiveError("Criptografar os nomes exige uma senha.")
+            raise ArchiveError(_("Criptografar os nomes exige uma senha."))
 
 
 def _create_command(
@@ -598,7 +606,7 @@ def _create_command(
     tools = detect_tools()
     if fmt == "rar":
         if not tools.rar:
-            raise ArchiveError("O binário 'rar' não está instalado (necessário para criar RAR).")
+            raise ArchiveError(_("O binário 'rar' não está instalado (necessário para criar RAR)."))
         switches = ["a", f"-m{level}", NO_FILE_LISTS]
         # -hp também criptografa os nomes (a listagem passa a pedir senha).
         secret, stdin_text = _write_password(password, "-hp" if encrypt_names else "-p")
@@ -612,7 +620,7 @@ def _create_command(
         return tools.rar, switches, stdin_text
 
     if not tools.sevenzip:
-        raise ArchiveError("O binário '7z' não está instalado.")
+        raise ArchiveError(_("O binário '7z' não está instalado."))
     switches = ["a", "-y", f"-mx{level}"]
     secret, stdin_text = _sevenzip_write_password(password)
     switches += secret
@@ -642,8 +650,10 @@ def _create_in_one_call(
     names = [item.name for item in items]
     if len(set(names)) != len(names):
         raise ArchiveError(
-            "Há itens com o mesmo nome em pastas diferentes; renomeie um deles ou crie "
-            "o arquivo em duas etapas."
+            _(
+                "Há itens com o mesmo nome em pastas diferentes; renomeie um deles ou crie "
+                "o arquivo em duas etapas."
+            )
         )
     parents = {item.parent for item in items}
     if len(parents) == 1:
@@ -691,7 +701,7 @@ def test_archive(
     """
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
     if _tar_compression(src):
         try:
             with _open_tar(src) as tar:
@@ -704,7 +714,7 @@ def test_archive(
                             while handle.read(1 << 20):
                                 pass
         except (tarfile.TarError, OSError, EOFError) as exc:
-            raise ArchiveError(f"Arquivo corrompido: {exc}") from exc
+            raise ArchiveError(_("Arquivo corrompido: {error}").format(error=exc)) from exc
         return
     tools = detect_tools()
     secret, stdin_text = _read_password(password)
@@ -714,7 +724,7 @@ def test_archive(
     elif tools.sevenzip:
         cmd = [tools.sevenzip, "t", "-y", *secret, "--", str(src.absolute()), *names]
     else:
-        raise ArchiveError("Instale 'unrar' ou '7z' para testar arquivos.")
+        raise ArchiveError(_("Instale 'unrar' ou '7z' para testar arquivos."))
     # Pasta vazia: o unrar não confunde um nome com uma pasta existente.
     with tempfile.TemporaryDirectory(prefix="arkivo-test-") as empty_cwd:
         _run(cmd, on_progress=on_progress, cancel=cancel, cwd=empty_cwd, stdin_text=stdin_text)
@@ -779,7 +789,9 @@ def _open_tar(path: Path) -> tarfile.TarFile:
     try:
         return tarfile.open(path, "r:*")
     except (tarfile.TarError, OSError, EOFError) as exc:
-        raise ArchiveError(f"Não foi possível abrir o arquivo: {exc}") from exc
+        raise ArchiveError(
+            _("Não foi possível abrir o arquivo: {error}").format(error=exc)
+        ) from exc
 
 
 def _tar_name(member: tarfile.TarInfo) -> str:
@@ -792,7 +804,7 @@ def _list_tar(path: Path) -> list[Entry]:
         try:
             members = tar.getmembers()
         except (tarfile.TarError, OSError, EOFError) as exc:
-            raise ArchiveError(f"Arquivo tar corrompido: {exc}") from exc
+            raise ArchiveError(_("Arquivo tar corrompido: {error}").format(error=exc)) from exc
     entries: list[Entry] = []
     for member in members:
         name = _tar_name(member)
@@ -849,7 +861,7 @@ def _extract_tar(
         except tarfile.FilterError as exc:
             raise UnsafeEntryError(str(exc)) from exc
         except (tarfile.TarError, OSError, EOFError) as exc:
-            raise ArchiveError(f"Falha ao extrair: {exc}") from exc
+            raise ArchiveError(_("Falha ao extrair: {error}").format(error=exc)) from exc
 
 
 def _create_tar(
@@ -862,9 +874,11 @@ def _create_tar(
 ) -> None:
     for item in items:
         if not item.exists():
-            raise ArchiveError(f"Item não encontrado: {item}")
+            raise ArchiveError(_("Item não encontrado: {item}").format(item=item))
 
-    total = sum(1 + (sum(1 for _ in item.rglob("*")) if item.is_dir() else 0) for item in items)
+    total = sum(
+        1 + (sum(1 for _entry in item.rglob("*")) if item.is_dir() else 0) for item in items
+    )
     done = 0
 
     def track(info: tarfile.TarInfo) -> tarfile.TarInfo:
@@ -887,7 +901,7 @@ def _create_tar(
                 tar.add(item, arcname=item.name, filter=track)
         os.replace(partial, target)
     except (tarfile.TarError, OSError) as exc:
-        raise ArchiveError(f"Falha ao criar o arquivo: {exc}") from exc
+        raise ArchiveError(_("Falha ao criar o arquivo: {error}").format(error=exc)) from exc
     finally:
         partial.unlink(missing_ok=True)
 
@@ -972,7 +986,9 @@ def _run(
         raise CancelledError()
     if code != 0:
         tail = "\n".join(buffers[-8:]).strip()
-        raise _failure("\n".join(buffers), tail or f"Comando falhou (código {code}).")
+        raise _failure(
+            "\n".join(buffers), tail or _("Comando falhou (código {code}).").format(code=code)
+        )
 
 
 def _stop(proc: subprocess.Popen[str]) -> None:
@@ -1125,7 +1141,7 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
     proc = _capture(cmd, stdin_text)
     if proc.returncode != 0:
         raise _failure(
-            proc.stdout + proc.stderr, _last_error(proc) or "Não foi possível abrir o arquivo."
+            proc.stdout + proc.stderr, _last_error(proc) or _("Não foi possível abrir o arquivo.")
         )
 
     entries: list[Entry] = []
@@ -1151,7 +1167,7 @@ def _list_with_7z(binary: str, path: Path, password: str | None) -> list[Entry]:
             current = {}
             continue
         if " = " in line:
-            key, _, value = line.partition(" = ")
+            key, _sep, value = line.partition(" = ")
             current[key.strip()] = value.strip()
     return entries
 
@@ -1205,7 +1221,7 @@ def archive_info(
     """
     path = Path(archive).expanduser()
     if not path.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {path}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=path))
     all_entries = with_implied_dirs(entries)
     volumes = _volumes_of(path)
     fields: dict[str, object] = {
@@ -1340,11 +1356,11 @@ def repair_archive(
     """
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
 
     tools = detect_tools()
     if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado (necessário para reparar).")
+        raise ArchiveError(_("O binário 'rar' não está instalado (necessário para reparar)."))
 
     cmd = [tools.rar, "r", "-o+", "-y"]
     if recovery_volumes:
@@ -1364,7 +1380,7 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
     """
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
 
     tools = detect_tools()
     if tools.rar:
@@ -1373,7 +1389,7 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
             cmd = [tools.rar, "cw", "-idq", "-y", NO_FILE_LISTS, "--", str(src), str(out)]
             proc = _capture(cmd)
             if proc.returncode != 0:
-                raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
+                raise ArchiveError(_last_error(proc) or _("Não foi possível ler o comentário."))
             # Sem comentário, o rar não cria o arquivo de saída.
             if not out.is_file():
                 return ""
@@ -1383,10 +1399,10 @@ def get_comment(archive: str | os.PathLike[str]) -> str:
         cmd = [tools.unrar, "lt", NO_FILE_LISTS, "-p-", "--", str(src)]
         proc = _capture(cmd)
         if proc.returncode != 0:
-            raise ArchiveError(_last_error(proc) or "Não foi possível ler o comentário.")
+            raise ArchiveError(_last_error(proc) or _("Não foi possível ler o comentário."))
         return _parse_comment(proc.stdout)
 
-    raise ArchiveError("Instale 'rar' ou 'unrar' para ler comentários.")
+    raise ArchiveError(_("Instale 'rar' ou 'unrar' para ler comentários."))
 
 
 def _parse_comment(output: str) -> str:
@@ -1419,11 +1435,11 @@ def set_comment(
     """Define (ou substitui) o comentário do arquivo RAR com ``rar c -z<arquivo>``."""
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
 
     tools = detect_tools()
     if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
+        raise ArchiveError(_("O binário 'rar' não está instalado."))
 
     # O comentário vai por arquivo: "-z<arquivo>" (sem "@"; "-z@x" procuraria
     # um arquivo chamado "@x").
@@ -1467,20 +1483,20 @@ def add_to_archive(
     """
     target = Path(archive).expanduser().resolve()
     if not target.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {target}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=target))
     if _tar_compression(target):
         raise ArchiveError(
-            "Não é possível adicionar itens a um tar comprimido. Crie um novo arquivo."
+            _("Não é possível adicionar itens a um tar comprimido. Crie um novo arquivo.")
         )
 
     items = [Path(s).expanduser().resolve() for s in sources]
     if not items:
-        raise ArchiveError("Nenhum item informado para adicionar.")
+        raise ArchiveError(_("Nenhum item informado para adicionar."))
     for item in items:
         if not item.exists():
-            raise ArchiveError(f"Item não encontrado: {item}")
+            raise ArchiveError(_("Item não encontrado: {item}").format(item=item))
         if item == target:
-            raise ArchiveError("Não é possível adicionar um arquivo a ele mesmo.")
+            raise ArchiveError(_("Não é possível adicionar um arquivo a ele mesmo."))
 
     inner = folder.replace("\\", "/").rstrip("/")
     if inner:
@@ -1489,7 +1505,9 @@ def add_to_archive(
     tools = detect_tools()
     if is_rar(target) or target.suffix.lower() == ".rar":
         if not tools.rar:
-            raise ArchiveError("O binário 'rar' não está instalado (necessário para alterar RAR).")
+            raise ArchiveError(
+                _("O binário 'rar' não está instalado (necessário para alterar RAR).")
+            )
         secret, stdin_text = _write_password(password)
         for item in items:
             cmd = [tools.rar, "a", "-m3", NO_FILE_LISTS, *secret]
@@ -1508,7 +1526,7 @@ def add_to_archive(
         return
 
     if not tools.sevenzip:
-        raise ArchiveError("O binário '7z' não está instalado.")
+        raise ArchiveError(_("O binário '7z' não está instalado."))
     secret, stdin_text = _sevenzip_write_password(password)
     switches = [tools.sevenzip, "a", "-y", *secret]
 
@@ -1531,7 +1549,7 @@ def add_to_archive(
         for item in items:
             link = dest / item.name
             if link.exists() or link.is_symlink():
-                raise ArchiveError(f"Item repetido: {item.name}")
+                raise ArchiveError(_("Item repetido: {name}").format(name=item.name))
             link.symlink_to(item, target_is_directory=item.is_dir())
         top = inner.split("/", 1)[0]
         cmd = [*switches, "--", str(target), top]
@@ -1573,19 +1591,19 @@ def remove_from_archive(
     """
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
     if not members:
-        raise ArchiveError("Nenhum item especificado para remover.")
+        raise ArchiveError(_("Nenhum item especificado para remover."))
     # "rar d arq.rar pasta/" apaga TODOS os itens (e o próprio arquivo, que
     # fica vazio): o nome terminado em "/" é lido como caminho, não como item.
     names = _without_trailing_slash(members)
     if not names:
-        raise ArchiveError("Nenhum item especificado para remover.")
+        raise ArchiveError(_("Nenhum item especificado para remover."))
 
     tools = detect_tools()
     if is_rar(src) or src.suffix.lower() == ".rar":
         if not tools.rar:
-            raise ArchiveError("O binário 'rar' não está instalado.")
+            raise ArchiveError(_("O binário 'rar' não está instalado."))
         _refuse_rar_wildcards(src, names, password)
         secret, stdin_text = _write_password(password)
         cmd = [tools.rar, "d", NO_FILE_LISTS, *(secret or ["-p-"]), "--", str(src), *names]
@@ -1594,8 +1612,8 @@ def remove_from_archive(
 
     if not can_remove_from(src, tools):
         if not tools.sevenzip:
-            raise ArchiveError("O binário '7z' não está instalado.")
-        raise ArchiveError("Este formato não permite excluir itens (só ZIP, 7z, tar e RAR).")
+            raise ArchiveError(_("O binário '7z' não está instalado."))
+        raise ArchiveError(_("Este formato não permite excluir itens (só ZIP, 7z, tar e RAR)."))
     assert tools.sevenzip is not None  # garantido por can_remove_from
     secret, stdin_text = _read_password(password)
     # -spd: nome literal. Sem ele, excluir "a*b.txt" apaga também "aXb.txt".
@@ -1629,19 +1647,27 @@ def _refuse_rar_wildcards(
     for pattern in patterns:
         hit = next((o for o in others if fnmatch.fnmatchcase(o, pattern)), None)
         if hit is not None:
-            raise ArchiveError(
-                f"Não é possível {verb} “{pattern}” num RAR sem alcançar também "
-                f"“{hit}”: o rar trata * e ? como curinga."
+            message = (
+                _(
+                    "Não é possível renomear “{pattern}” num RAR sem alcançar também "
+                    "“{hit}”: o rar trata * e ? como curinga."
+                )
+                if verb == "renomear"
+                else _(
+                    "Não é possível excluir “{pattern}” num RAR sem alcançar também "
+                    "“{hit}”: o rar trata * e ? como curinga."
+                )
             )
+            raise ArchiveError(message.format(pattern=pattern, hit=hit))
 
 
 def check_new_name(new_name: str) -> str:
     """Valida o novo nome de um item (só o nome, sem pasta); devolve-o limpo."""
     name = new_name.strip()
     if not name or name in (".", ".."):
-        raise ArchiveError("Informe um nome.")
+        raise ArchiveError(_("Informe um nome."))
     if any(ch in name for ch in "/\\\0"):
-        raise ArchiveError("O nome não pode conter “/” ou “\\”.")
+        raise ArchiveError(_("O nome não pode conter “/” ou “\\”."))
     return name
 
 
@@ -1663,10 +1689,10 @@ def rename_in_archive(
     """
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
     old = member.replace("\\", "/").rstrip("/")
     if not old:
-        raise ArchiveError("Nenhum item especificado para renomear.")
+        raise ArchiveError(_("Nenhum item especificado para renomear."))
     name = check_new_name(new_name)
     folder, _sep, _base = old.rpartition("/")
     new = f"{folder}/{name}" if folder else name
@@ -1677,25 +1703,25 @@ def rename_in_archive(
     rar = is_rar(src) or src.suffix.lower() == ".rar"
     if not can_remove_from(src, tools):
         if rar and not tools.rar:
-            raise ArchiveError("O binário 'rar' não está instalado.")
+            raise ArchiveError(_("O binário 'rar' não está instalado."))
         if not rar and not tools.sevenzip:
-            raise ArchiveError("O binário '7z' não está instalado.")
-        raise ArchiveError("Este formato não permite renomear itens (só ZIP, 7z, tar e RAR).")
+            raise ArchiveError(_("O binário '7z' não está instalado."))
+        raise ArchiveError(_("Este formato não permite renomear itens (só ZIP, 7z, tar e RAR)."))
 
     entries = with_implied_dirs(list_entries(src, password=password))
     names = {e.name.rstrip("/") for e in entries}
     if old not in names:
-        raise ArchiveError(f"“{old}” não está no arquivo.")
+        raise ArchiveError(_("“{name}” não está no arquivo.").format(name=old))
     taken = new in names or any(n.startswith(f"{new}/") for n in names)
     # Só mudar maiúsculas/minúsculas do próprio item não é conflito.
     if taken and new.lower() != old.lower():
-        raise ArchiveError(f"Já existe um item chamado “{name}” nesta pasta.")
+        raise ArchiveError(_("Já existe um item chamado “{name}” nesta pasta.").format(name=name))
 
     if rar:
         assert tools.rar is not None
         if "*" in name or "?" in name:
             raise ArchiveError(
-                "Num RAR, o novo nome não pode ter * ou ? (o rar os trata como curinga)."
+                _("Num RAR, o novo nome não pode ter * ou ? (o rar os trata como curinga).")
             )
         _refuse_rar_wildcards(src, [old], password, verb="renomear", entries=entries)
         secret, stdin_text = _write_password(password)
@@ -1714,12 +1740,12 @@ RECOVERY_PERCENT = 3  # padrão do WinRAR
 def _rar_tool(archive: str | os.PathLike[str]) -> tuple[str, Path]:
     src = Path(archive).expanduser()
     if not src.is_file():
-        raise ArchiveError(f"Arquivo não encontrado: {src}")
+        raise ArchiveError(_("Arquivo não encontrado: {path}").format(path=src))
     if not (is_rar(src) or src.suffix.lower() == ".rar"):
-        raise ArchiveError("Só arquivos RAR podem ser protegidos ou bloqueados.")
+        raise ArchiveError(_("Só arquivos RAR podem ser protegidos ou bloqueados."))
     rar = detect_tools().rar
     if not rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
+        raise ArchiveError(_("O binário 'rar' não está instalado."))
     return rar, src
 
 
@@ -1733,7 +1759,7 @@ def protect_archive(
 ) -> None:
     """ "Proteger" (``Alt+P``): acrescenta registro de recuperação (``rar rr``)."""
     if not 1 <= percent <= 100:
-        raise ArchiveError("O registro de recuperação vai de 1% a 100%.")
+        raise ArchiveError(_("O registro de recuperação vai de 1% a 100%."))
     rar, src = _rar_tool(archive)
     secret, stdin_text = _write_password(password)
     cmd = [rar, f"rr{percent}%", NO_FILE_LISTS, *(secret or ["-p-"]), "--", str(src)]
@@ -1785,21 +1811,21 @@ def convert_archive(
     dest = Path(target).expanduser().resolve()
     fmt = fmt.lower()
     if fmt not in CONVERT_FORMATS:
-        raise ArchiveError(f"Formato desconhecido: {fmt}")
+        raise ArchiveError(_("Formato desconhecido: {fmt}").format(fmt=fmt))
     if dest == src:
-        raise ArchiveError("O destino é o próprio arquivo.")
+        raise ArchiveError(_("O destino é o próprio arquivo."))
     if dest.exists():
-        raise ArchiveError(f"Já existe {dest.name}. Escolha outro nome.")
+        raise ArchiveError(_("Já existe {name}. Escolha outro nome.").format(name=dest.name))
     entries = list_entries(src, password=password)
     if not any(not e.is_dir for e in entries):
-        raise ArchiveError("O arquivo está vazio.")
+        raise ArchiveError(_("O arquivo está vazio."))
     encrypted = password is not None and any(e.encrypted for e in entries)
     names_hidden = (
         password is not None and archive_info(src, entries, password=password).encrypted_names
     )
     if (encrypted or names_hidden) and fmt in _TAR_FORMATS:
         raise ArchiveError(
-            "O arquivo tem senha e o formato tar não suporta senha. Escolha 7z, ZIP ou RAR."
+            _("O arquivo tem senha e o formato tar não suporta senha. Escolha 7z, ZIP ou RAR.")
         )
     dest.parent.mkdir(parents=True, exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".arkivo-convert-", dir=dest.parent))
@@ -1838,18 +1864,18 @@ def create_sfx(
     target = Path(archive).expanduser().resolve()
     items = [Path(s).expanduser().resolve() for s in sources]
     if not items:
-        raise ArchiveError("Nenhum item informado para compactar.")
+        raise ArchiveError(_("Nenhum item informado para compactar."))
 
     tools = detect_tools()
     if not tools.rar:
-        raise ArchiveError("O binário 'rar' não está instalado.")
+        raise ArchiveError(_("O binário 'rar' não está instalado."))
 
     secret, stdin_text = _write_password(password)
     switches = ["a", f"-m{level}", f"-sfx{sfx_module}", NO_FILE_LISTS, *secret]
 
     for item in items:
         if not item.exists():
-            raise ArchiveError(f"Item não encontrado: {item}")
+            raise ArchiveError(_("Item não encontrado: {item}").format(item=item))
         cmd = [tools.rar, *switches]
         if item.is_dir():
             cmd.append("-r")
