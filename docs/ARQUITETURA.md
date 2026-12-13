@@ -90,9 +90,13 @@ confiável (`.rar` renomeado, `.sfx`). Ver ADR-003/004.
   Cancelar manda SIGTERM ao grupo de processos (sessão própria), espera
   `CANCEL_GRACE` (2 s), manda SIGKILL e só então levanta `CancelledError`.
 - Percentual vem de `(\d{1,3})%` na saída; sem percentual, a barra pulsa.
-- Fila (`TaskQueue`): só `finish_task` libera a vez. Cancelar marca a tarefa e
-  sinaliza o worker, mas a próxima só começa quando ele termina; avisos
-  atrasados são ignorados. `window._run_worker` garante o `finish_task`.
+- Fila (`TaskQueue(max_concurrent=n)`): até `n` tarefas rodam juntas, na
+  ordem de chegada (F12-3); a janela usa `n = 1`, porque duas operações no
+  mesmo arquivo compactado não podem se cruzar. Só `finish_task` libera uma
+  vaga: cancelar marca a tarefa e sinaliza o worker, mas a vaga só abre
+  quando ele termina; avisos atrasados são ignorados. `window._run_worker`
+  garante o `finish_task`. O histórico é gravado de forma atômica e itens
+  inválidos nele são ignorados.
 
 Fluxo de extração:
 

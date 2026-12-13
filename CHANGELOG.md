@@ -20,6 +20,9 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Histórico de tarefas corrompido impedia o app de abrir** (por exemplo,
+  uma lista com itens que não são tarefas). Itens inválidos agora são
+  ignorados, e o histórico é gravado de forma atômica.
 - **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o
   nome da coluna, e o GTK os deixava desativados). Agora mostram e escondem
   as colunas, e a escolha é lembrada.

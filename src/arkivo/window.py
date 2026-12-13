@@ -1163,7 +1163,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             self._task_queue.update_progress(task_id, fraction, message)
         else:
             # Just update message for pulse
-            task = self._task_queue._find_task(task_id)
+            task = self._task_queue.get_task(task_id)
             if task:
                 task.message = message
 

@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | **5** |
-| 13 | Testes e CI (P1) | 7 | 0 |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **6** |
+| 13 | Testes e CI (P1) | 7 | **1** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **95 (90%)** |
+| **Total** | | **106** | **97 (92%)** |
 
 ---
 
@@ -379,9 +379,14 @@ Regras:
     `tests/test_architecture.py` passa a garantir isso pela árvore sintática,
     junto com "backend/i18n/prefs não importam GTK" e "nada de
     `shell=True`".
-- [ ] **F12-3** `TaskQueue`: implementar de verdade a concorrência
+- [x] **F12-3** `TaskQueue`: implementar de verdade a concorrência
   - Aceite: 3 tarefas com limite 2 rodam 2 em paralelo; cancelar uma não
     afeta as outras; o histórico JSON continua válido
+  - Feito: `max_concurrent` era ignorado (uma tarefa por vez sempre). Agora
+    `_fill_slots` começa pendentes, na ordem, enquanto houver vaga; uma
+    cancelada ocupa a vaga até o worker terminar. A janela continua com
+    limite 1 de propósito (mesmo arquivo). Histórico gravado de forma
+    atômica; `get_task` público (a janela usava `_find_task`).
 - [x] **F12-4** Resolver as ferramentas uma vez por sessão
   - Aceite: `shutil.which` no máximo uma vez por ferramenta por sessão
     (teste com contador); o aviso de ferramenta ausente continua correto
@@ -433,9 +438,15 @@ Regras:
 
 > Especificação completa em [`docs/PLANO_MELHORIAS.md`](docs/PLANO_MELHORIAS.md) §5.
 
-- [ ] **F13-1** Testes unitários da fila de tarefas
+- [x] **F13-1** Testes unitários da fila de tarefas
   - Aceite: `tests/test_task_queue.py` cobre ordem, cancelamento, sinalização,
     histórico e concorrência — sem depender de GTK
+  - Feito: 14 testes (só GObject): ordem e sequência exata de sinais,
+    progresso, limite inválido, histórico (só encerradas, ida e volta,
+    limite de 100, sem temporários), limpar concluídas, 3 tarefas com
+    limite 2, cancelar uma sem afetar as outras e workers em threads de
+    verdade (barreira). Achado: um histórico com itens que não são objetos
+    (`[1, 2]`) **impedia o app de abrir** — agora são ignorados.
 - [ ] **F13-2** Testes de preferências e de i18n
   - Aceite: `tests/test_prefs.py` e `tests/test_i18n.py` existem; a suíte falha
     se a atomicidade ou a migração forem quebradas
@@ -676,3 +687,4 @@ Regras:
 | 2026-12-13 | — | **F12-5**: esquema de preferências v2 com migração e ids estáveis de coluna; corrigido o menu "Coluna: …", que nunca funcionou (ação sem parâmetro). 283 testes. |
 | 2026-12-13 | — | **F16-12**: modo navegador de pastas (sem arquivo aberto, a lista mostra o disco; entrar, subir, abrir, compactar a seleção; fechar volta à pasta do arquivo). 289 testes. |
 | 2026-12-13 | — | **F12-2** e **F12-4**: teste de arquitetura (API privada, GTK fora do backend, `shell=True`) e binários procurados uma vez por sessão (F5 procura de novo). 294 testes. |
+| 2026-12-13 | — | **F12-3** e **F13-1**: concorrência real na fila (limite respeitado; janela segue com 1), histórico atômico; 14 testes da fila; histórico com itens inválidos não derruba mais o app. 304 testes. |
