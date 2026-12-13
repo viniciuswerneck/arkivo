@@ -36,9 +36,9 @@ Regras:
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
-| 13 | Testes e CI (P1) | 7 | **4** |
+| 13 | Testes e CI (P1) | 7 | **5** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **102 (96%)** |
+| **Total** | | **106** | **103 (97%)** |
 
 ---
 
@@ -498,10 +498,17 @@ Regras:
     Medir a cobertura revelou um teste instável (~1 em 8): ele procurava a
     senha "pw" nos argumentos, e o nome aleatório da pasta temporária às
     vezes contém "pw". Corrigido com uma senha que não pode aparecer ali.
-- [ ] **F13-5** Testes comportamentais do instalador
+- [x] **F13-5** Testes comportamentais do instalador
   - Aceite: trocar os pacotes Debian/Fedora de lugar no script **quebra** o
     teste; casos `--no-prompt`, "sem auxiliar" e "typelib presente / runtime
     ausente" cobertos
+  - Feito: os casos já existiam em `tests/test_install_script.py` (F11-3,
+    PATH hermético com `apt-get`/`sudo` falsos). Faltava provar que eles
+    pegam defeitos: `tests/test_install_mutations.py` planta cinco defeitos
+    numa cópia do `install.sh` (Debian/Fedora trocados, `--no-prompt`
+    ignorado, `--no-prompt` que ainda pergunta, sem auxiliar fingindo
+    `sudo`, typelib bastando sem runtime) e exige que a classe certa falhe;
+    um controle confere que a cópia sem defeito passa.
 - [ ] **F13-6** CI mais próximo do usuário real
   - Aceite: o CI instala o `.deb` gerado num contêiner e executa o app;
     valida o manifesto Flatpak; roda `install.sh --no-prompt` em HOME limpo
@@ -736,3 +743,4 @@ Regras:
 | 2026-12-13 | — | **F12-1**: `window.py` de 3003 para 541 linhas, em dez mixins (≤ 384 linhas); testes existentes sem alteração; um teste por módulo novo. Fase 12 concluída. 323 testes. |
 | 2026-12-13 | — | **F13-3**: testes dos diálogos de reparo, comentário e SFX, clicando nos botões; corrigidos o trabalho que rodava em diálogo fechado, o reparo com `.rev`, a pasta do `rebuilt.*` e a falta do `default.sfx`. 333 testes. |
 | 2026-12-13 | — | **F13-4**: cobertura no CI com piso de 70% (71% sem `rar`, 79% com); corrigido teste instável de senha. |
+| 2026-12-13 | — | **F13-5**: teste de mutação do instalador — cinco defeitos plantados, todos pegos. 335 testes. |

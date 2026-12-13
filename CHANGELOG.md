@@ -8,6 +8,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 ### Alterado
 
 - O CI mede a cobertura dos testes e falha abaixo de 70%.
+- Os testes do instalador são conferidos por mutação: defeitos plantados numa
+  cópia do `install.sh` precisam ser pegos.
 - Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
   cada operação. Instalou um deles com o Arkivo aberto? `F5` procura de novo.
 
