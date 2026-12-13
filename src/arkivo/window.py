@@ -2123,6 +2123,8 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
     def _reload(self) -> None:
         """Relê o arquivo aberto mantendo a pasta atual, se ela ainda existir."""
+        # F5 também procura de novo os binários (instalou o rar agora?).
+        self._tools = backend.detect_tools(refresh=True)
         if self._archive is None:
             self._browse(self._browse_dir)
             return

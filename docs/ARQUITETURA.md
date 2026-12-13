@@ -26,7 +26,7 @@ e reutilização por CLI futura.
 | `archive_info_dialog.py` | diálogo "Informações do arquivo" (`Alt+I`); `info_rows` monta as linhas sem GTK | chamar binários (os dados vêm de `backend.archive_info`) |
 | `app.py` | registra app id, interpreta a linha de comando (`parse_args`, também na instância já aberta via `HANDLES_COMMAND_LINE`), abre arquivo vindo do SO, fila de extrações da CLI | lógica de arquivo |
 | `window.py` | layout, estado da tela, threads, toasts, erros | chamar `subprocess` direto |
-| `backend.py` | montar comandos, parsear saída, validar caminhos | tocar em widgets |
+| `backend.py` | montar comandos, parsear saída, validar caminhos; descobre os binários uma vez por sessão (`detect_tools`, `refresh=True` no F5) | tocar em widgets |
 | `viewer.py` | cópias de "Ver", detectar edição, gravar de volta, extração para arrastar (`ViewSession`) | tocar em widgets |
 | `extract_dialog.py` | diálogo de destino + sobrescrita | extrair (só coleta a configuração) |
 

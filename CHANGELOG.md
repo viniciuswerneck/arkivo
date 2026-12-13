@@ -5,6 +5,11 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+### Alterado
+
+- Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
+  cada operação. Instalou um deles com o Arkivo aberto? `F5` procura de novo.
+
 ### Adicionado
 
 - **Modo navegador de pastas**, como no WinRAR: sem nenhum arquivo aberto, a

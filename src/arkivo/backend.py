@@ -236,12 +236,26 @@ class Toolset:
         return bool(self.sevenzip)
 
 
-def detect_tools() -> Toolset:
-    return Toolset(
-        unrar=shutil.which(UNRAR),
-        rar=shutil.which(RAR),
-        sevenzip=shutil.which(SEVENZIP),
-    )
+_tools: Toolset | None = None
+_tools_lock = threading.Lock()
+
+
+def detect_tools(*, refresh: bool = False) -> Toolset:
+    """Binários encontrados no ``PATH``, procurados uma vez por sessão (F12-4).
+
+    Cada operação consultava o ``PATH`` de novo (três ``shutil.which`` por
+    chamada). ``refresh=True`` procura outra vez — por exemplo, depois que o
+    usuário instala o ``rar`` com o app aberto.
+    """
+    global _tools
+    with _tools_lock:
+        if _tools is None or refresh:
+            _tools = Toolset(
+                unrar=shutil.which(UNRAR),
+                rar=shutil.which(RAR),
+                sevenzip=shutil.which(SEVENZIP),
+            )
+        return _tools
 
 
 def list_entries(archive: str | os.PathLike[str], password: str | None = None) -> list[Entry]:

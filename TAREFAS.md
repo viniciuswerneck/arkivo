@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | **3** |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **5** |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **93 (88%)** |
+| **Total** | | **106** | **95 (90%)** |
 
 ---
 
@@ -371,15 +371,24 @@ Regras:
 - [ ] **F12-1** Dividir `window.py` em módulos com responsabilidade única
   - Aceite: `window.py` ≤ 600 linhas, nenhum módulo novo > 400; todos os
     testes existentes passam sem alteração; cada módulo novo tem teste próprio
-- [ ] **F12-2** Acabar com o uso de API privada do backend
+- [x] **F12-2** Acabar com o uso de API privada do backend
   - Aceite: nenhuma chamada a `_run`/parseadores privados fora de `backend.py`;
     existe API pública `test_archive` com teste
+  - Feito: já não havia uso de `backend._*` fora do backend (o teste de
+    integridade já usa `backend.test_archive`, coberto por `TestArchiveTest`).
+    `tests/test_architecture.py` passa a garantir isso pela árvore sintática,
+    junto com "backend/i18n/prefs não importam GTK" e "nada de
+    `shell=True`".
 - [ ] **F12-3** `TaskQueue`: implementar de verdade a concorrência
   - Aceite: 3 tarefas com limite 2 rodam 2 em paralelo; cancelar uma não
     afeta as outras; o histórico JSON continua válido
-- [ ] **F12-4** Resolver as ferramentas uma vez por sessão
+- [x] **F12-4** Resolver as ferramentas uma vez por sessão
   - Aceite: `shutil.which` no máximo uma vez por ferramenta por sessão
     (teste com contador); o aviso de ferramenta ausente continua correto
+  - Feito: `detect_tools()` guarda o resultado (com trava, pois roda em
+    threads); `refresh=True` procura de novo, e o `F5` da janela usa isso —
+    quem instala o `rar` com o app aberto não precisa reiniciar. Teste com
+    contador: 5 consultas → 3 `which`.
 - [x] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
   - Aceite: config corrompido não derruba o app; config antigo é migrado;
     renomear uma coluna na tradução não perde a preferência
@@ -666,3 +675,4 @@ Regras:
 | 2026-12-13 | — | **F12-8** e **F12-6**: erros do backend traduzíveis (62 mensagens, todas em inglês) e `_()` que segue o idioma em vigor na hora da chamada. 280 testes. |
 | 2026-12-13 | — | **F12-5**: esquema de preferências v2 com migração e ids estáveis de coluna; corrigido o menu "Coluna: …", que nunca funcionou (ação sem parâmetro). 283 testes. |
 | 2026-12-13 | — | **F16-12**: modo navegador de pastas (sem arquivo aberto, a lista mostra o disco; entrar, subir, abrir, compactar a seleção; fechar volta à pasta do arquivo). 289 testes. |
+| 2026-12-13 | — | **F12-2** e **F12-4**: teste de arquitetura (API privada, GTK fora do backend, `shell=True`) e binários procurados uma vez por sessão (F5 procura de novo). 294 testes. |
