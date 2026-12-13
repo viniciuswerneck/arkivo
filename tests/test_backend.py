@@ -261,7 +261,7 @@ class CreateOptionsCommandTest(unittest.TestCase):
 
     def test_rar_options(self) -> None:
         calls = self._calls(
-            "rar", password="pw", solid=True, recovery_percent=3, encrypt_names=True
+            "rar", password="S3nha#X", solid=True, recovery_percent=3, encrypt_names=True
         )
         self.assertEqual(len(calls), 2)  # sem volumes: uma chamada por origem
         cmd = calls[0].args[0]
@@ -270,8 +270,11 @@ class CreateOptionsCommandTest(unittest.TestCase):
         self.assertNotIn("-p", cmd)
         self.assertLess(cmd.index("-s"), cmd.index("--"))
         # F11-7: a senha vai pela entrada padrão, nunca na linha de comando.
-        self.assertFalse(any("pw" in arg for arg in cmd))
-        self.assertEqual(calls[0].kwargs["stdin_text"], "pw\n")
+        # Senha com maiúscula e "#": nomes de pasta temporária (mkdtemp) só têm
+        # minúsculas, dígitos e "_", então ela nunca aparece por acaso no
+        # caminho (com "pw", isso acontecia em ~1 de cada 8 execuções).
+        self.assertFalse(any("S3nha#X" in arg for arg in cmd))
+        self.assertEqual(calls[0].kwargs["stdin_text"], "S3nha#X\n")
 
     def test_rar_volumes_use_one_call_without_recursion(self) -> None:
         calls = self._calls("rar", volume_size=5_000_000)
@@ -283,16 +286,16 @@ class CreateOptionsCommandTest(unittest.TestCase):
         self.assertEqual(calls[0].kwargs["cwd"], str(self.src.resolve()))
 
     def test_sevenzip_options(self) -> None:
-        call = self._calls("7z", password="pw", encrypt_names=True, volume_size=1000)[0]
+        call = self._calls("7z", password="S3nha#X", encrypt_names=True, volume_size=1000)[0]
         for switch in ("-p", "-mhe=on", "-v1000b"):
             self.assertIn(switch, call.args[0])
-        self.assertFalse(any("pw" in arg for arg in call.args[0]))
+        self.assertFalse(any("S3nha#X" in arg for arg in call.args[0]))
         # Duas vezes: ao atualizar um 7z com nomes cifrados, o 7z pergunta duas.
-        self.assertEqual(call.kwargs["stdin_text"], "pw\npw\n")
+        self.assertEqual(call.kwargs["stdin_text"], "S3nha#X\nS3nha#X\n")
 
     def test_test_after_checks_archive_with_password(self) -> None:
-        self._calls("zip", password="pw", test_after=True)
-        self.assertEqual(self.tested.kwargs["password"], "pw")
+        self._calls("zip", password="S3nha#X", test_after=True)
+        self.assertEqual(self.tested.kwargs["password"], "S3nha#X")
 
     def test_volumes_from_different_folders_are_staged(self) -> None:
         other = self.tmp / "outra"
@@ -1333,12 +1336,12 @@ class RenameTest(_SampleArchives, unittest.TestCase):
             unittest.mock.patch.object(backend, "list_entries", return_value=listing),
             unittest.mock.patch.object(backend, "_run") as run,
         ):
-            new = backend.rename_in_archive(archive, "pasta/a*b.txt", "c.txt", password="pw")
+            new = backend.rename_in_archive(archive, "pasta/a*b.txt", "c.txt", password="S3nha#X")
         self.assertEqual(new, "pasta/c.txt")
         cmd = run.call_args.args[0]
         self.assertEqual(cmd[:4], ["7z", "rn", "-y", "-spd"])
         self.assertEqual(cmd[cmd.index("--") + 2 :], ["pasta/a*b.txt", "pasta/c.txt"])
-        self.assertFalse(any("pw" in part for part in cmd))
+        self.assertFalse(any("S3nha#X" in part for part in cmd))
 
     @unittest.skipUnless(backend.detect_tools().sevenzip, "binário '7z' ausente")
     def test_rename_file_and_folder_in_zip_7z_and_tar(self) -> None:
