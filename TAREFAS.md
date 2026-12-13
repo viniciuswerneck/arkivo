@@ -786,4 +786,4 @@ Regras:
 | 2026-12-13 | — | **F13-5**: teste de mutação do instalador — cinco defeitos plantados, todos pegos. 335 testes. |
 | 2026-12-13 | — | **F13-7**: RAR de teste em `tests/fixtures/rar`, `unrar` oficial no CI e falha se forem pulados; senha errada do `unrar` 7.x reconhecida. Nova **F11-15** (`unrar-free`). 343 testes. |
 | 2026-12-13 | — | **F13-6**: `.deb` instalado e aberto em `ubuntu:24.04`, `install.sh --no-prompt` em HOME limpo, manifesto Flatpak validado; gatilho de push corrigido para `master`. Fase 13 concluída. 350 testes. |
-| 2026-12-13 | — | **F11-15**: `unrar-free` posto de lado (extraía RAR5 \"com sucesso\" sem gravar nada); 7z sem decodificador RAR explica o que instalar; comentário lido pelo 7z. 357 testes. |
+| 2026-12-13 | — | **F11-15**: `unrar-free` posto de lado (extraía RAR5 "com sucesso" sem gravar nada); 7z sem decodificador RAR explica o que instalar; comentário lido pelo 7z. 357 testes. |
