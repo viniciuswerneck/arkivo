@@ -101,7 +101,7 @@ Use `./install.sh --no-prompt` para instalar sem perguntas (útil em scripts). D
 
 ```bash
 ./scripts/build-deb.sh                  # gera dist/arkivo_<versão>_all.deb
-sudo apt install ./dist/arkivo_1.2.1_all.deb
+sudo apt install ./dist/arkivo_1.3.0_all.deb
 ```
 
 O `.deb` instala em `/usr` (wrapper em `/usr/bin/arkivo`) e recomenda `python3-nautilus` para a integração com o gerenciador de arquivos.

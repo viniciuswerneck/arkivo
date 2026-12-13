@@ -5,6 +5,10 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ## [Não lançado]
 
+## [1.3.0] — 2026-12-13
+
+Versão de paridade com o WinRAR e de robustez do núcleo (Fases 11 e 16).
+
 ### Adicionado
 
 - **Proteger (`Alt+P`), Bloquear (`Alt+L`) e Converter (`Alt+Q`)**, como no
@@ -58,16 +62,17 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   Funciona em RAR (exige `rar`), ZIP e 7z. Sem arquivo aberto, soltar itens
   que não são um arquivo compactado abre "Novo arquivo" já com eles.
 
-### Planejado
-
-- **Fase 16 — Paridade de fluxo com o WinRAR** em `TAREFAS.md`: adicionar ao
-  arquivo aberto, diálogo de extração com política de sobrescrita, "Extrair
-  para `<nome>/`", Ver sem perder edições, arquivos aninhados, arrastar para
-  extrair, parâmetros de criação, operações em ZIP/7z, renomear, informações
-  do arquivo, atalhos restantes e modo navegador de pastas.
-
 ### Corrigido
 
+- **Configuração corrompida impedia o app de abrir**: um `config.json` com
+  tipos errados (por exemplo `"window_width": "abc"`, ou uma lista no lugar
+  do objeto) derrubava a janela na inicialização, sem mensagem. Agora cada
+  valor inválido volta ao padrão, e a gravação é atômica (uma queda no meio
+  não deixa o arquivo pela metade).
+- **Interface em inglês quase toda em português**: o catálogo `po/en.po`
+  tinha 254 de 272 frases copiadas do português, porque o script só
+  traduzia entradas vazias. Todas as frases têm tradução agora, e um teste
+  falha se alguma ficar sem tradução ou com placeholder diferente.
 - **7z com vários itens não ficava sólido** (comprimia pior): cada item era
   adicionado numa chamada separada. 7z e ZIP agora são criados de uma vez.
 - **Excluir um item com `*` ou `?` no nome apagava outros**: excluir

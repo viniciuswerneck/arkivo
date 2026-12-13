@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 7 | 0 |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | 0 |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **10** |
-| **Total** | | **105** | **89 (85%)** |
+| **Total** | | **106** | **89 (84%)** |
 
 ---
 
@@ -380,13 +380,24 @@ Regras:
 - [ ] **F12-4** Resolver as ferramentas uma vez por sessão
   - Aceite: `shutil.which` no máximo uma vez por ferramenta por sessão
     (teste com contador); o aviso de ferramenta ausente continua correto
-- [ ] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
+- [~] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
   - Aceite: config corrompido não derruba o app; config antigo é migrado;
     renomear uma coluna na tradução não perde a preferência
+  - → em andamento: feito na 1.3.0 o que impedia lançar — configuração com
+    tipos errados (`"window_width": "abc"`, lista no lugar do objeto) derrubava
+    a janela; agora cada valor inválido volta ao padrão, e a gravação é
+    atômica (temporário + `os.replace`, falha vira aviso no log). Testes em
+    `tests/test_prefs.py`. **Falta:** migração de versão do esquema.
 - [ ] **F12-6** Fazer o idioma realmente mudar
   - Aceite: um teste troca o idioma em tempo de execução e verifica que uma
     string já importada por outro módulo passa a ser traduzida — ou a API morta
     é removida e não resta chamador
+- [ ] **F12-8** Mensagens de erro do backend traduzíveis
+  - Achado na 1.3.0: a interface em inglês está completa, mas as ~70
+    mensagens de erro de `backend.py` (senha incorreta, arquivo bloqueado...)
+    continuam só em português, porque o backend não usa `_()`.
+  - Aceite: com o sistema em inglês, um erro do backend aparece em inglês;
+    `backend.py` continua sem importar GTK
 - [ ] **F12-7** Diálogo de Preferências
   - Aceite: abre pelo menu, persiste entre execuções e a janela reflete a
     mudança sem reiniciar
@@ -623,3 +634,4 @@ Regras:
 | 2026-12-11 | — | **F16-9**: `F2` renomeia em RAR/ZIP/7z/tar; nomes repetidos e curingas no RAR são recusados. 252 testes. |
 | 2026-12-11 | — | **F16-10**: `Alt+I` mostra as informações do arquivo inteiro; 7z com vários itens volta a ser sólido. 257 testes. |
 | 2026-12-11 | — | **F16-11** (em andamento): `Alt+F`, Proteger (`Alt+P`), Bloquear (`Alt+L`, mantendo o registro de recuperação) e Converter (`Alt+Q`, mantendo a senha). Falta conferir os atalhos numa instalação real do WinRAR. 267 testes. |
+| 2026-12-13 | 1.3.0 | **Preparação da 1.3.0**: configuração corrompida não derruba mais o app (F12-5 parcial); catálogo em inglês completo (254 de 272 frases eram cópias do português; o script só traduzia entradas vazias), com teste; versão, CHANGELOG e metainfo. Nova tarefa F12-8 (erros do backend em inglês). 278 testes. |

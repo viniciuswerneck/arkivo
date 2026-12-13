@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 CONFIG_DIR = Path.home() / ".config" / "arkivo"
 CONFIG_FILE = CONFIG_DIR / "config.json"
@@ -24,26 +30,73 @@ DEFAULTS: dict[str, Any] = {
     "window_height": 660,
 }
 
+# Faixa aceita para o tamanho da janela; fora dela, vale o padrão.
+_MIN_SIZE, _MAX_SIZE = 200, 20000
+
+
+def _sanitize(data: object) -> dict[str, Any]:
+    """Preferências válidas a partir do que estava no disco.
+
+    Um arquivo editado à mão ou de outra versão pode ter tipos errados
+    (``"window_width": "abc"``, uma lista no lugar do objeto...). Antes isso
+    impedia o app de abrir; agora cada valor inválido volta ao padrão.
+    """
+    prefs = copy.deepcopy(DEFAULTS)
+    if not isinstance(data, dict):
+        return prefs
+    if isinstance(data.get("large_icons"), bool):
+        prefs["large_icons"] = data["large_icons"]
+    columns = data.get("visible_columns")
+    if isinstance(columns, dict):
+        for name in prefs["visible_columns"]:
+            if isinstance(columns.get(name), bool):
+                prefs["visible_columns"][name] = columns[name]
+    for key in ("window_width", "window_height"):
+        value = data.get(key)
+        # bool é subclasse de int: "true" não é tamanho.
+        if (
+            isinstance(value, int)
+            and not isinstance(value, bool)
+            and _MIN_SIZE <= value <= _MAX_SIZE
+        ):
+            prefs[key] = value
+    return prefs
+
 
 def load() -> dict[str, Any]:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    if CONFIG_FILE.is_file():
-        try:
-            data: dict[str, Any] = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-            # Merge com defaults para chaves novas
-            merged = dict(DEFAULTS)
-            merged.update(data)
-            if "visible_columns" in data:
-                merged["visible_columns"] = {
-                    **DEFAULTS["visible_columns"],
-                    **data["visible_columns"],
-                }
-            return merged
-        except (json.JSONDecodeError, OSError):
-            pass
-    return dict(DEFAULTS)
+    """Lê as preferências; nunca falha (no pior caso, os padrões)."""
+    try:
+        text = CONFIG_FILE.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return copy.deepcopy(DEFAULTS)
+    except (OSError, UnicodeDecodeError) as exc:
+        log.warning("não foi possível ler %s: %s", CONFIG_FILE, exc)
+        return copy.deepcopy(DEFAULTS)
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        log.warning("%s inválido, usando os padrões: %s", CONFIG_FILE, exc)
+        return copy.deepcopy(DEFAULTS)
+    return _sanitize(data)
 
 
 def save(prefs: dict[str, Any]) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(prefs, indent=2, ensure_ascii=False), encoding="utf-8")
+    """Grava de forma atômica (arquivo temporário + ``os.replace``).
+
+    Uma queda no meio da gravação não deixa um JSON pela metade; uma pasta
+    sem permissão vira aviso no log, não erro na tela ao fechar a janela.
+    """
+    try:
+        CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".json", dir=CONFIG_DIR)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(prefs, handle, indent=2, ensure_ascii=False)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, CONFIG_FILE)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+    except OSError as exc:
+        log.warning("não foi possível gravar %s: %s", CONFIG_FILE, exc)

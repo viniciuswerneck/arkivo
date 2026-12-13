@@ -20,7 +20,7 @@ Alternativamente, gere e instale o pacote `.deb`:
 
 ```bash
 ./scripts/build-deb.sh
-sudo apt install ./dist/arkivo_1.2.1_all.deb
+sudo apt install ./dist/arkivo_1.3.0_all.deb
 ```
 
 O `.deb` instala em `/usr` e recomenda `python3-nautilus`, necessário para a

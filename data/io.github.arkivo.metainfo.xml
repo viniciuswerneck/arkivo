@@ -40,6 +40,20 @@
   </keywords>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-13">
+      <description>
+        <p>Fluxos parecidos com os do WinRAR: adicionar ao arquivo aberto,
+        extrair com escolha de sobrescrita, arrastar itens para o gerenciador
+        de arquivos, abrir arquivos dentro de arquivos, renomear (F2) e
+        excluir em ZIP, 7z e tar, informações do arquivo (Alt+I), proteger,
+        bloquear e converter (Alt+P, Alt+L, Alt+Q), e opções de criação
+        (volumes, sólido, registro de recuperação, nomes criptografados).</p>
+        <p>Arquivos protegidos por senha passam a abrir pedindo a senha;
+        operações longas podem ser canceladas de verdade; vários arquivos
+        podem ser extraídos pela linha de comando. A interface em inglês está
+        completa.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-11-14">
       <description>
         <p>Correções de robustez no instalador (detecção do runtime do Nautilus,
