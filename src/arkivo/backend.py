@@ -69,9 +69,13 @@ class PasswordError(ArchiveError):
         self.detail = detail
 
 
-# Mensagens de senha do unrar ("Incorrect password for x") e do 7z ("Wrong
-# password", "Cannot open encrypted archive. Wrong password?").
-_PASSWORD_RE = re.compile(r"incorrect password|wrong password|cannot open encrypted archive", re.I)
+# Mensagens de senha do unrar ("Incorrect password for x"; ao extrair, o 7.x
+# diz "The specified password is incorrect.") e do 7z ("Wrong password",
+# "Cannot open encrypted archive. Wrong password?").
+_PASSWORD_RE = re.compile(
+    r"incorrect password|password is incorrect|wrong password|cannot open encrypted archive",
+    re.I,
+)
 
 
 def _read_password(password: str | None) -> tuple[list[str], str | None]:

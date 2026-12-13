@@ -34,11 +34,11 @@ Regras:
 | 8 | Qualidade (i18n, a11y, testes de UI) | 7 | **7** |
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
-| 11 | Robustez do núcleo (P0) | 14 | **14** |
+| 11 | Robustez do núcleo (P0) | 15 | **14** |
 | 12 | Arquitetura e dívida técnica (P1) | 8 | **8** ✅ |
-| 13 | Testes e CI (P1) | 7 | **5** |
+| 13 | Testes e CI (P1) | 7 | **6** |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **11** |
-| **Total** | | **106** | **103 (97%)** |
+| **Total** | | **107** | **104 (97%)** |
 
 ---
 
@@ -360,6 +360,15 @@ Regras:
     barra final; o `rar d` também (com `pasta/` ele apagava todos os itens e o
     próprio `.rar`). Coberto por `FolderMemberSlashTest` e
     `test_folder_member_with_trailing_slash`.
+- [ ] **F11-15** Funcionar com o `unrar-free` (Debian/Ubuntu)
+  - Aceite: com só `unrar-free` + `7z`, os testes de `tests/fixtures/rar`
+    passam ou a interface explica o que instalar; o comentário de um RAR é
+    lido também pelo `7z`
+  - Achado na F13-7: o `unrar-free` não lê RAR5 (lista "Skipping" com nome
+    ilegível). Listar e extrair sem senha funcionam porque o backend cai no
+    `7z`, mas o `7z` do Ubuntu não decifra RAR ("Unsupported Method") e
+    `get_comment` só usa `rar`/`unrar`. Hoje: senha dá erro genérico e o
+    comentário vem vazio.
 
 ---
 
@@ -512,8 +521,19 @@ Regras:
 - [ ] **F13-6** CI mais próximo do usuário real
   - Aceite: o CI instala o `.deb` gerado num contêiner e executa o app;
     valida o manifesto Flatpak; roda `install.sh --no-prompt` em HOME limpo
-- [ ] **F13-7** Cobrir o caminho RAR sem redistribuir `rar`
+- [x] **F13-7** Cobrir o caminho RAR sem redistribuir `rar`
   - Aceite: o log do CI mostra os testes de leitura RAR **executando**, não pulados
+  - Feito: `tests/fixtures/rar/` traz RAR5 pequenos (84 KB no total;
+    simples com pasta e comentário, com senha, com nomes cifrados e em três
+    volumes), gerados uma vez com o `rar` e documentados no README da pasta.
+    `tests/test_rar_fixtures.py` lista, extrai, testa e lê o comentário
+    deles só com o leitor. O CI troca o `unrar-free` pelo `unrar`
+    (multiverse), mostra a versão no log e define
+    `ARKIVO_REQUIRE_RAR_READ=1`, que faz esses testes **falharem** em vez de
+    pular se o leitor sumir. Achados: o `unrar` 7.x diz "The specified
+    password is incorrect." ao extrair, que não era reconhecido como senha
+    errada (o usuário via "Extracting from …"); corrigido. O `unrar-free`
+    virou a F11-15.
 
 ---
 
@@ -744,3 +764,4 @@ Regras:
 | 2026-12-13 | — | **F13-3**: testes dos diálogos de reparo, comentário e SFX, clicando nos botões; corrigidos o trabalho que rodava em diálogo fechado, o reparo com `.rev`, a pasta do `rebuilt.*` e a falta do `default.sfx`. 333 testes. |
 | 2026-12-13 | — | **F13-4**: cobertura no CI com piso de 70% (71% sem `rar`, 79% com); corrigido teste instável de senha. |
 | 2026-12-13 | — | **F13-5**: teste de mutação do instalador — cinco defeitos plantados, todos pegos. 335 testes. |
+| 2026-12-13 | — | **F13-7**: RAR de teste em `tests/fixtures/rar`, `unrar` oficial no CI e falha se forem pulados; senha errada do `unrar` 7.x reconhecida. Nova **F11-15** (`unrar-free`). 343 testes. |

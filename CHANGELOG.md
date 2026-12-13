@@ -8,6 +8,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 ### Alterado
 
 - O CI mede a cobertura dos testes e falha abaixo de 70%.
+- O CI testa a leitura de RAR com o `unrar` oficial e arquivos de teste
+  prontos, sem precisar (nem redistribuir) o `rar`.
 - Os testes do instalador são conferidos por mutação: defeitos plantados numa
   cópia do `install.sh` precisam ser pegos.
 - Os programas `rar`, `unrar` e `7z` são procurados uma vez por sessão, não a
@@ -41,6 +43,8 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
   permite excluir...) agora seguem o idioma do sistema.
 - **Trocar o idioma em execução não tinha efeito** nos módulos que já tinham
   importado a função de tradução.
+- **Senha errada ao extrair um RAR dava erro genérico** ("Extracting from …")
+  com o `unrar` 7.x, que mudou a mensagem; agora o Arkivo pede a senha de novo.
 - **Reparar, Comentário e Gerar SFX não mostravam o resultado**: o diálogo
   fechava ao clicar e o trabalho seguia escondido, sem progresso nem erro.
   Agora a operação aparece no painel de tarefas, o erro abre um diálogo e o
