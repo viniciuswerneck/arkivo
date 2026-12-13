@@ -685,7 +685,10 @@ Regras:
     Bloquear (`Alt+L`) existem para RAR; atalhos conferidos numa instalação real
   - → em andamento: **falta conferir os atalhos numa instalação real do
     WinRAR** (não há uma disponível no ambiente de desenvolvimento; nenhum
-    atalho foi incluído "de memória").
+    atalho foi incluído "de memória"). Roteiro pronto em
+    `docs/CONFERENCIA_ATALHOS.md`: os 23 atalhos, gerados do código, com
+    coluna para anotar o que o WinRAR faz; `tests/test_shortcut_checklist.py`
+    falha se o código e o roteiro divergirem.
   - Feito: `Alt+F` localiza (além de `Ctrl+F`). `backend.protect_archive`
     (`rar rr3%`), `lock_archive` (`rar k`) e `convert_archive` (extrai numa
     pasta temporária ao lado do destino, cria, testa e apaga a pasta; o
@@ -787,3 +790,4 @@ Regras:
 | 2026-12-13 | — | **F13-7**: RAR de teste em `tests/fixtures/rar`, `unrar` oficial no CI e falha se forem pulados; senha errada do `unrar` 7.x reconhecida. Nova **F11-15** (`unrar-free`). 343 testes. |
 | 2026-12-13 | — | **F13-6**: `.deb` instalado e aberto em `ubuntu:24.04`, `install.sh --no-prompt` em HOME limpo, manifesto Flatpak validado; gatilho de push corrigido para `master`. Fase 13 concluída. 350 testes. |
 | 2026-12-13 | — | **F11-15**: `unrar-free` posto de lado (extraía RAR5 "com sucesso" sem gravar nada); 7z sem decodificador RAR explica o que instalar; comentário lido pelo 7z. 357 testes. |
+| 2026-12-13 | — | **F16-11** (em andamento): roteiro `docs/CONFERENCIA_ATALHOS.md` com os 23 atalhos, gerado do código e mantido em sincronia por teste; falta só a conferência no WinRAR. 358 testes. |
