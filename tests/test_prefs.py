@@ -57,7 +57,8 @@ class PrefsTest(unittest.TestCase):
             json.dumps(
                 {
                     "large_icons": False,
-                    "visible_columns": {"CRC32": False, "Método": True, "Inventada": True},
+                    "version": 2,
+                    "visible_columns": {"crc": False, "method": True, "Inventada": True},
                     "window_width": 1280,
                     "window_height": 720,
                     "estranha": 1,
@@ -67,17 +68,51 @@ class PrefsTest(unittest.TestCase):
         loaded = prefs.load()
         self.assertFalse(loaded["large_icons"])
         self.assertEqual((loaded["window_width"], loaded["window_height"]), (1280, 720))
-        self.assertFalse(loaded["visible_columns"]["CRC32"])
-        self.assertTrue(loaded["visible_columns"]["Método"])
-        self.assertTrue(loaded["visible_columns"]["Nome"])  # padrão para o que faltou
+        self.assertFalse(loaded["visible_columns"]["crc"])
+        self.assertTrue(loaded["visible_columns"]["method"])
+        self.assertTrue(loaded["visible_columns"]["name"])  # padrão para o que faltou
         self.assertNotIn("Inventada", loaded["visible_columns"])
         self.assertNotIn("estranha", loaded)
 
+    def test_version_1_is_migrated(self) -> None:
+        """A 1.3.0 e anteriores guardavam as colunas pelo título em português."""
+        self._write(
+            json.dumps(
+                {
+                    "version": 1,
+                    "large_icons": False,
+                    "visible_columns": {"CRC32": False, "Método": True, "Tamanho": False},
+                    "window_width": 1280,
+                    "window_height": 720,
+                }
+            )
+        )
+        loaded = prefs.load()
+        self.assertEqual(loaded["version"], prefs.SCHEMA_VERSION)
+        columns = loaded["visible_columns"]
+        self.assertEqual(
+            (columns["crc"], columns["method"], columns["size"], columns["name"]),
+            (False, True, False, True),
+        )
+        self.assertEqual(set(columns), set(prefs.COLUMN_IDS))
+        self.assertFalse(loaded["large_icons"])
+        self.assertEqual(loaded["window_width"], 1280)
+        # Sem "version" também é v1.
+        self._write('{"visible_columns": {"Método": true}}')
+        self.assertTrue(prefs.load()["visible_columns"]["method"])
+
+    def test_newer_version_keeps_what_it_understands(self) -> None:
+        self._write(json.dumps({"version": 99, "large_icons": False, "novidade": [1]}))
+        loaded = prefs.load()
+        self.assertFalse(loaded["large_icons"])
+        self.assertEqual(loaded["version"], prefs.SCHEMA_VERSION)
+        self.assertNotIn("novidade", loaded)
+
     def test_defaults_are_not_shared(self) -> None:
         first = prefs.load()
-        first["visible_columns"]["Nome"] = False
-        self.assertTrue(prefs.load()["visible_columns"]["Nome"])
-        self.assertTrue(prefs.DEFAULTS["visible_columns"]["Nome"])
+        first["visible_columns"]["name"] = False
+        self.assertTrue(prefs.load()["visible_columns"]["name"])
+        self.assertTrue(prefs.DEFAULTS["visible_columns"]["name"])
 
     def test_save_round_trip_and_leaves_no_temporary_files(self) -> None:
         data = prefs.load()

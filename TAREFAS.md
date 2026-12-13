@@ -35,10 +35,10 @@ Regras:
 | 9 | Melhorias pós-auditoria | 8 | **8** |
 | 10 | Correções pós-1.2.0 | 2 | **2** |
 | 11 | Robustez do núcleo (P0) | 14 | **14** |
-| 12 | Arquitetura e dívida técnica (P1) | 8 | **2** |
+| 12 | Arquitetura e dívida técnica (P1) | 8 | **3** |
 | 13 | Testes e CI (P1) | 7 | 0 |
 | 16 | Paridade de fluxo com o WinRAR (P1) | 12 | **10** |
-| **Total** | | **106** | **91 (86%)** |
+| **Total** | | **106** | **92 (87%)** |
 
 ---
 
@@ -380,14 +380,18 @@ Regras:
 - [ ] **F12-4** Resolver as ferramentas uma vez por sessão
   - Aceite: `shutil.which` no máximo uma vez por ferramenta por sessão
     (teste com contador); o aviso de ferramenta ausente continua correto
-- [~] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
+- [x] **F12-5** `prefs.py`: escrita atômica, esquema e chaves estáveis
   - Aceite: config corrompido não derruba o app; config antigo é migrado;
     renomear uma coluna na tradução não perde a preferência
-  - → em andamento: feito na 1.3.0 o que impedia lançar — configuração com
-    tipos errados (`"window_width": "abc"`, lista no lugar do objeto) derrubava
-    a janela; agora cada valor inválido volta ao padrão, e a gravação é
-    atômica (temporário + `os.replace`, falha vira aviso no log). Testes em
-    `tests/test_prefs.py`. **Falta:** migração de versão do esquema.
+  - Feito: valores inválidos voltam ao padrão (1.3.0); gravação atômica
+    (temporário + `os.replace`); esquema versão 2 (`SCHEMA_VERSION`) com
+    `_migrate` — a v1 guardava as colunas pelo título em português ("Tamanho")
+    e agora usa ids estáveis (`size`, `crc`...); config de versão mais nova
+    aproveita o que reconhece. Achado: a ação `show-column` era registrada
+    sem parâmetro, então os itens "Coluna: …" do menu **nunca funcionaram**;
+    corrigido, e o aviso mostra o título traduzido, não a chave. Os testes de
+    interface também passaram a usar um config temporário (antes podiam
+    gravar no `~/.config/arkivo` real).
 - [x] **F12-6** Fazer o idioma realmente mudar
   - Aceite: um teste troca o idioma em tempo de execução e verifica que uma
     string já importada por outro módulo passa a ser traduzida — ou a API morta
@@ -648,3 +652,4 @@ Regras:
 | 2026-12-11 | — | **F16-11** (em andamento): `Alt+F`, Proteger (`Alt+P`), Bloquear (`Alt+L`, mantendo o registro de recuperação) e Converter (`Alt+Q`, mantendo a senha). Falta conferir os atalhos numa instalação real do WinRAR. 267 testes. |
 | 2026-12-13 | 1.3.0 | **Preparação da 1.3.0**: configuração corrompida não derruba mais o app (F12-5 parcial); catálogo em inglês completo (254 de 272 frases eram cópias do português; o script só traduzia entradas vazias), com teste; versão, CHANGELOG e metainfo. Nova tarefa F12-8 (erros do backend em inglês). 278 testes. |
 | 2026-12-13 | — | **F12-8** e **F12-6**: erros do backend traduzíveis (62 mensagens, todas em inglês) e `_()` que segue o idioma em vigor na hora da chamada. 280 testes. |
+| 2026-12-13 | — | **F12-5**: esquema de preferências v2 com migração e ids estáveis de coluna; corrigido o menu "Coluna: …", que nunca funcionou (ação sem parâmetro). 283 testes. |

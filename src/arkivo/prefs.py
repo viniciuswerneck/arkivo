@@ -15,16 +15,33 @@ log = logging.getLogger(__name__)
 CONFIG_DIR = Path.home() / ".config" / "arkivo"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 
+# Versão do esquema gravado. Ao mudar o formato, aumente-a e ensine
+# :func:`_migrate` a converter a versão anterior.
+SCHEMA_VERSION = 2
+
+# Chaves estáveis das colunas: não dependem do idioma nem do título exibido.
+COLUMN_IDS = ("name", "size", "packed", "modified", "crc", "method")
+
+# v1 guardava as colunas pelo título em português.
+_V1_COLUMNS = {
+    "Nome": "name",
+    "Tamanho": "size",
+    "Compactado": "packed",
+    "Modificado": "modified",
+    "CRC32": "crc",
+    "Método": "method",
+}
+
 DEFAULTS: dict[str, Any] = {
-    "version": 1,
+    "version": SCHEMA_VERSION,
     "large_icons": True,
     "visible_columns": {
-        "Nome": True,
-        "Tamanho": True,
-        "Compactado": True,
-        "Modificado": True,
-        "CRC32": True,
-        "Método": False,
+        "name": True,
+        "size": True,
+        "packed": True,
+        "modified": True,
+        "crc": True,
+        "method": False,
     },
     "window_width": 1000,
     "window_height": 660,
@@ -32,6 +49,25 @@ DEFAULTS: dict[str, Any] = {
 
 # Faixa aceita para o tamanho da janela; fora dela, vale o padrão.
 _MIN_SIZE, _MAX_SIZE = 200, 20000
+
+
+def _migrate(data: dict[str, Any]) -> dict[str, Any]:
+    """Converte um config de versão antiga para :data:`SCHEMA_VERSION`."""
+    version = data.get("version", 1)
+    if not isinstance(version, int) or isinstance(version, bool):
+        version = 1
+    if version < 2:
+        columns = data.get("visible_columns")
+        if isinstance(columns, dict):
+            data = {
+                **data,
+                "visible_columns": {
+                    _V1_COLUMNS.get(key, key): value for key, value in columns.items()
+                },
+            }
+    # Versão mais nova que esta (o usuário voltou a uma versão anterior do
+    # app): o que for reconhecível é aproveitado pela validação.
+    return {**data, "version": SCHEMA_VERSION}
 
 
 def _sanitize(data: object) -> dict[str, Any]:
@@ -44,6 +80,7 @@ def _sanitize(data: object) -> dict[str, Any]:
     prefs = copy.deepcopy(DEFAULTS)
     if not isinstance(data, dict):
         return prefs
+    data = _migrate(data)
     if isinstance(data.get("large_icons"), bool):
         prefs["large_icons"] = data["large_icons"]
     columns = data.get("visible_columns")

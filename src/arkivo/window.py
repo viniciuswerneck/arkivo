@@ -286,7 +286,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._add_action("shortcuts", self._show_shortcuts)
         self._add_action("about", self._show_about)
         self._add_action("toggle-icons", self._toggle_icons)
-        self._add_action("show-column", self._on_show_column)
+        # Recebe o id da coluna ("win.show-column::crc"); sem o tipo do
+        # parâmetro, o GTK desativava os itens "Coluna: …" do menu.
+        show_column = Gio.SimpleAction.new("show-column", GLib.VariantType.new("s"))
+        show_column.connect("activate", self._on_show_column)
+        self.add_action(show_column)
         self._add_action("find", self._show_find)
         self._add_action("view", self._view_selected)
         self._add_action("info", self._show_info)
@@ -435,11 +439,11 @@ class ArkivoWindow(Adw.ApplicationWindow):
 
         options = Gio.Menu()
         options.append(_("Ícones grandes"), "win.toggle-icons")
-        options.append(_("Coluna: Tamanho"), "win.show-column::Tamanho")
-        options.append(_("Coluna: Compactado"), "win.show-column::Compactado")
-        options.append(_("Coluna: Modificado"), "win.show-column::Modificado")
-        options.append(_("Coluna: CRC32"), "win.show-column::CRC32")
-        options.append(_("Coluna: Método"), "win.show-column::Método")
+        options.append(_("Coluna: Tamanho"), "win.show-column::size")
+        options.append(_("Coluna: Compactado"), "win.show-column::packed")
+        options.append(_("Coluna: Modificado"), "win.show-column::modified")
+        options.append(_("Coluna: CRC32"), "win.show-column::crc")
+        options.append(_("Coluna: Método"), "win.show-column::method")
         options.append(_("Preferências"), "win.prefs")
         menu.append_submenu(_("Opções"), options)
 
@@ -608,31 +612,31 @@ class ArkivoWindow(Adw.ApplicationWindow):
         self._column_keys: dict[Gtk.ColumnViewColumn, str] = {}
 
         self._name_column = self._add_column(
-            _("Nome"), self._name_factory(), items.compare_names, expand=True, key="Nome"
+            _("Nome"), self._name_factory(), items.compare_names, expand=True, key="name"
         )
         self._add_column(
             _("Tamanho"),
             self._text_factory("size_text", numeric=True),
             items.compare_sizes,
             width=100,
-            key="Tamanho",
+            key="size",
         )
         self._add_column(
             _("Compactado"),
             self._text_factory("packed_text", numeric=True),
             items.compare_packed,
             width=100,
-            key="Compactado",
+            key="packed",
         )
         self._add_column(
             _("Modificado"),
             self._text_factory("mtime"),
             items.compare_mtime,
             width=140,
-            key="Modificado",
+            key="modified",
         )
         self._add_column(
-            _("CRC32"), self._text_factory("crc"), items.compare_crc, width=95, key="CRC32"
+            _("CRC32"), self._text_factory("crc"), items.compare_crc, width=95, key="crc"
         )
         self._add_column(
             _("Método"),
@@ -640,7 +644,7 @@ class ArkivoWindow(Adw.ApplicationWindow):
             items.compare_method,
             width=90,
             visible=False,
-            key="Método",
+            key="method",
         )
 
         # A ColumnView não ordena o modelo sozinha: é preciso um SortListModel
@@ -2751,13 +2755,18 @@ class ArkivoWindow(Adw.ApplicationWindow):
         )
 
     def _on_show_column(self, _action, parameter: GLib.Variant) -> None:
-        column_name = parameter.get_string()
+        key = parameter.get_string()
+        if key not in prefs.COLUMN_IDS:
+            return
         visible_map = self._prefs["visible_columns"]
-        visible_map[column_name] = not visible_map.get(column_name, True)
+        visible_map[key] = not visible_map.get(key, True)
         prefs.save(self._prefs)
         self._apply_column_visibility()
-        state = _("visível") if visible_map[column_name] else _("oculta")
-        self._toast(_("Coluna {name} {state}").format(name=column_name, state=state))
+        title = next(
+            (column.get_title() for column, k in self._column_keys.items() if k == key), key
+        )
+        state = _("visível") if visible_map[key] else _("oculta")
+        self._toast(_("Coluna {name} {state}").format(name=title, state=state))
 
     def _on_close_request(self, *_args) -> bool:
         if self._nested and not self._closing_confirmed:

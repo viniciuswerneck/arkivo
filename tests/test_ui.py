@@ -6,6 +6,7 @@ testes são ignorados, para não quebrar o ``unittest discover`` padrão.
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import threading
@@ -84,6 +85,16 @@ class WindowSmokeTest(unittest.TestCase):
         history = mock.patch.object(task_queue, "HISTORY_FILE", self.tmp / "tarefas.json")
         history.start()
         self.addCleanup(history.stop)
+        # Nem as preferências reais.
+        from arkivo import prefs
+
+        for name, value in (
+            ("CONFIG_DIR", self.tmp / "config"),
+            ("CONFIG_FILE", self.tmp / "config" / "config.json"),
+        ):
+            patch = mock.patch.object(prefs, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.window = ArkivoWindow(application=self.app)
 
     def tearDown(self) -> None:
@@ -636,6 +647,21 @@ class WindowSmokeTest(unittest.TestCase):
         self.assertEqual(info.path, self.window._archive)
         self.assertEqual(info.format, "ZIP")
         self.assertEqual((info.files, info.folders), (4, 2))
+
+    def test_column_visibility_uses_stable_ids(self) -> None:
+        """F12-5: a preferência é guardada pelo id, não pelo título traduzido."""
+        from arkivo import prefs
+
+        crc = next(c for c, key in self.window._column_keys.items() if key == "crc")
+        self.assertTrue(crc.get_visible())
+        self.window.activate_action("win.show-column", GLib.Variant("s", "crc"))
+        self.assertFalse(crc.get_visible())
+        saved = json.loads(prefs.CONFIG_FILE.read_text(encoding="utf-8"))
+        self.assertEqual(saved["version"], prefs.SCHEMA_VERSION)
+        self.assertFalse(saved["visible_columns"]["crc"])
+        self.window.activate_action("win.show-column", GLib.Variant("s", "inexistente"))
+        self.assertNotIn("inexistente", self.window._prefs["visible_columns"])
+        self.assertEqual(sorted(self.window._column_keys.values()), sorted(prefs.COLUMN_IDS))
 
     def test_winrar_shortcuts(self) -> None:
         """F16-11: Alt+F localiza; Alt+P, Alt+L e Alt+Q existem."""

@@ -7,6 +7,12 @@ e versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
 ### Corrigido
 
+- **Os itens "Coluna: …" do menu nunca funcionaram** (a ação não recebia o
+  nome da coluna, e o GTK os deixava desativados). Agora mostram e escondem
+  as colunas, e a escolha é lembrada.
+- **Preferências com chaves estáveis**: as colunas eram guardadas pelo título
+  em português; o arquivo de configuração passa à versão 2, e o da versão
+  anterior é convertido sozinho, sem perder as escolhas.
 - **Mensagens de erro em português com o sistema em inglês**: os erros do
   motor (arquivo não encontrado, arquivo bloqueado, senha, formato que não
   permite excluir...) agora seguem o idioma do sistema.
